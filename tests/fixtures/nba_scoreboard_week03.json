@@ -1,0 +1,101 @@
+{
+ "_note": "SYNTHETIC: written by hand in ESPN's scoreboard shape (as the NFL adapter reads it) on 2026-11-05, without network access. Not a real game. Check the adapter against a real download on 1 Dec (MILESTONE_3_PLAN.md).",
+ "events": [
+  {
+   "id": "900000101",
+   "date": "2026-11-03T02:30Z",
+   "season": {
+    "year": 2027,
+    "type": 2
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "LAL"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "DEN"
+       }
+      }
+     ]
+    }
+   ],
+   "status": {
+    "type": {
+     "name": "STATUS_FINAL",
+     "completed": true
+    }
+   }
+  },
+  {
+   "id": "900000102",
+   "date": "2026-11-02T03:00Z",
+   "season": {
+    "year": 2027,
+    "type": 2
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "BOS"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "NY"
+       }
+      }
+     ]
+    }
+   ],
+   "status": {
+    "type": {
+     "name": "STATUS_FINAL",
+     "completed": true
+    }
+   }
+  },
+  {
+   "id": "900000103",
+   "date": "2026-11-08T23:00Z",
+   "season": {
+    "year": 2027,
+    "type": 2
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "WEST"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "EAST"
+       }
+      }
+     ]
+    }
+   ],
+   "status": {
+    "type": {
+     "name": "STATUS_FINAL",
+     "completed": true
+    }
+   }
+  }
+ ]
+}

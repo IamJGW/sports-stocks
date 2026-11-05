@@ -54,7 +54,7 @@ def main():
     ap.add_argument("--quiet", action="store_true", help="print only a one-line summary per day")
     ap.add_argument("--online", action="store_true")
     ap.add_argument("--target", choices=["live", "test"], default="live")
-    ap.add_argument("--season", help="online season id (default: config/online.json)")
+    ap.add_argument("--season", help="online season id, or several joined by commas (default: config/online.json)")
     ap.add_argument("--set-aside", metavar="GAME_ID")
     ap.add_argument("--reason")
     args = ap.parse_args()
@@ -100,12 +100,24 @@ def main():
     write_hand_checks(conn, weeks, args.save)
 
 
+def online_seasons(arg, cfg):
+    """The seasons the robot runs: --season (one id, or several joined by commas), else config/online.json's
+    "seasons" list, else its single "season"."""
+    if arg:
+        return [s.strip() for s in arg.split(",") if s.strip()]
+    return list(cfg.get("seasons") or [cfg["season"]])
+
+
 def main_online(args):
     with open(os.path.join(ROOT, "config", "online.json")) as f:
-        season = args.season or json.load(f)["season"]
+        seasons = online_seasons(args.season, json.load(f))
+    season = seasons[0]
     try:
         project = Project(args.target)
         if args.set_aside:
+            if ":" not in args.set_aside and len(seasons) > 1:
+                print("Give the game as season:id (for example nba-2027:401700000) when the robot runs several seasons.")
+                return 1
             game = args.set_aside if ":" in args.set_aside else f"{season}:{args.set_aside}"
             project.rpc("robot_set_aside", p_game=game, p_reason=args.reason)
             print(f"Set aside {game}: the day's other games will pay on the next run.")
@@ -114,8 +126,9 @@ def main_online(args):
         print(f"Supabase said: {e}")
         return 1
     now = as_of(args.as_of) if args.as_of else datetime.now(timezone.utc)
-    print(f"Online robot: {args.target} project, season {season}, as of {now:%Y-%m-%d %H:%M} UTC.")
-    return robot.run(project, season, feed, now, offline=args.offline, quiet=args.quiet)
+    print(f"Online robot: {args.target} project, season{'s' if len(seasons) > 1 else ''} {', '.join(seasons)}, "
+          f"as of {now:%Y-%m-%d %H:%M} UTC.")
+    return robot.run_all(project, seasons, now, offline=args.offline, quiet=args.quiet)
 
 
 def write_hand_checks(conn, weeks, save):

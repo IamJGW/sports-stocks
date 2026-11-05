@@ -201,6 +201,25 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
     return 1 if reason else 0
 
 
+def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None):
+    """One run for every sport: each season in turn, each on its own, so a sport that stops (a box score that doesn't
+    add up) doesn't hold back the others. feed_for(season) -> (adapter, weeks); default adapters.feeds.for_season.
+    Returns 0 when every season ran clean, 1 when any stopped or crashed (its status row says why)."""
+    if feed_for is None:
+        from adapters.feeds import for_season as feed_for
+    worst = 0
+    for season in seasons:
+        if len(seasons) > 1:
+            log(f"--- {season}")
+        try:
+            feed, weeks = feed_for(season)
+            worst = max(worst, run(project, season, feed, now, offline=offline, quiet=quiet, log=log, weeks=weeks))
+        except Exception as e:  # run() has already written the status row; the next sport still gets its turn
+            log(f"{season} crashed: {type(e).__name__}: {e}")
+            worst = 1
+    return worst
+
+
 def _finish(project, season, stopped_on, reason, log):
     try:
         project.rpc("robot_finish", p_season=season, p_stopped_on=stopped_on, p_reason=reason)

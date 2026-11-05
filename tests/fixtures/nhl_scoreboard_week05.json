@@ -1,0 +1,37 @@
+{
+ "_note": "SYNTHETIC: written by hand in ESPN's scoreboard shape (as the NFL adapter reads it) on 2026-11-05, without network access. Not a real game. Check the adapter against a real download on 1 Dec (MILESTONE_3_PLAN.md).",
+ "events": [
+  {
+   "id": "900000201",
+   "date": "2026-11-03T02:00Z",
+   "season": {
+    "year": 2027,
+    "type": 2
+   },
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "abbreviation": "EDM"
+       }
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "abbreviation": "COL"
+       }
+      }
+     ]
+    }
+   ],
+   "status": {
+    "type": {
+     "name": "STATUS_FINAL",
+     "completed": true
+    }
+   }
+  }
+ ]
+}

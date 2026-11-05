@@ -206,7 +206,10 @@ def week_promise(promise_by_week, week):
 
 
 def run_recheck(conn, week, econ):
-    so_far = season_so_far(conn, through_week=week, promise_by_week=econ["live"].get("promise_by_week"))
+    # The promise-by-week row on the Live Rules sheet is the NFL's (weeks 1-18); the NBA and NHL promise the same
+    # share every week.
+    promise = econ["live"].get("promise_by_week") if L.meta(conn, "sport") == "NFL" else None
+    so_far = season_so_far(conn, through_week=week, promise_by_week=promise)
     results = []
     for g in conn.execute("SELECT * FROM groups ORDER BY name").fetchall():
         actual = promised = 0.0

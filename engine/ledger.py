@@ -94,12 +94,13 @@ def set_meta(conn, key, value):
                  (key, json.dumps(value)))
 
 
-def create_game(conn, econ, prior_rows, sport, season, player_id, player_name, now):
-    """A new market: list the athletes from last season, set starting prices, give the player starting cash."""
+def create_game(conn, econ, prior_rows, sport, season, player_id, player_name, now, used_tickers=()):
+    """A new market: list the athletes from last season, set starting prices, give the player starting cash.
+    used_tickers: tickers another sport already has, so a league trading several sports never shows two alike."""
     if meta(conn, "season"):
         raise RuntimeError("This save already has a market in it.")
     book = pricing.starting_book(prior_rows, econ, sport)
-    tickers = pricing.make_tickers(book["athletes"])
+    tickers = pricing.make_tickers(book["athletes"], used=used_tickers)
     step_dollars = econ["market_maker"]["dollars_per_step"]
     conn.execute("BEGIN")
     set_meta(conn, "season", season)
