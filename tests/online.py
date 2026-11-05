@@ -53,7 +53,35 @@ def project():
         if _project.ref != urllib.parse.urlparse(PUBLIC["test"]["url"]).hostname.split(".")[0]:
             raise unittest.SkipTest("The test keys don't belong to the test project in config/online.json.")
         take_turn()
+        _guard_real_leagues()
+    if _blocked:
+        raise unittest.SkipTest(_blocked)
     return _project, _mgmt
+
+
+_blocked = None
+GUARD_DAYS = 3  # the tests close every league ending before their pretend days, which run up to two days ahead
+
+
+PROTECTED = os.path.join(online.CONFIG_DIR, "protected_leagues.json")
+
+
+def _guard_real_leagues():
+    """Friends play a real league on the test project until the live switch (Nov 2026). The tests call end_leagues
+    with dates up to two days ahead, and it closes every league ending before then, theirs included. So if a league
+    listed in ~/.config/sports-stocks/protected_leagues.json is open and ends within GUARD_DAYS, skip every online
+    test rather than close it early."""
+    global _blocked
+    try:
+        ids = {x["id"] for x in json.load(open(PROTECTED))["leagues"]}
+    except (OSError, ValueError, KeyError):
+        return
+    soon = (datetime.now(timezone.utc) + timedelta(days=GUARD_DAYS)).date().isoformat()
+    near = [m for m in _project.select("markets", select="id,name,ends_on", closed_at="is.null",
+                                       ends_on=f"lt.{soon}") if m["id"] in ids]
+    if near:
+        _blocked = ("Online tests held: a real league ends soon and the tests would close it early: "
+                    + ", ".join(f"{m['name']} (ends {m['ends_on']})" for m in near))
 
 
 def sql(query):
