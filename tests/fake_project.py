@@ -82,8 +82,7 @@ class FakeProject:
                 n += 1
         return n
 
-    def _holders(self, p_season, p_day):
-        rec = L.record_time(p_day)
+    def _holders(self, p_season, p_day, rec):
         out = {}
         for m in self.markets:
             if p_season not in m["seasons"] or not m["starts_on"] <= p_day <= m["ends_on"]:
@@ -94,8 +93,14 @@ class FakeProject:
         return [{"market_id": k[0], "member_id": k[1], "athlete_id": k[2], "shares": v}
                 for k, v in sorted(out.items()) if v]
 
-    def _robot_holders(self, p_season, p_day):
-        return self._holders(p_season, p_day)
+    def _day_kickoffs(self, p_season, p_day):
+        return {g["id"]: g["kickoff"] for g in self.games.values() if g["season_id"] == p_season and g["day"] == p_day}
+
+    def _robot_game_holders(self, p_season, p_day):
+        games = self._day_kickoffs(p_season, p_day)
+        return {"games": games,
+                "holders": [{"kickoff": k, **h} for k in sorted(set(games.values()))
+                            for h in self._holders(p_season, p_day, L.kickoff_record_time(k))]}
 
     def _robot_day(self, p_season, p_day, p):
         games = sorted(p["games"])
@@ -113,8 +118,8 @@ class FakeProject:
         if any(v < 0 for v in per_share.values()):
             raise OnlineError("A per-share payout is below zero.")
         want = {}
-        for h in self._holders(p_season, p_day):
-            for (g, aid), ps in per_share.items():
+        for (g, aid), ps in per_share.items():   # holders at each game's own kickoff
+            for h in self._holders(p_season, p_day, L.kickoff_record_time(self.games[g]["kickoff"])):
                 if aid == h["athlete_id"]:
                     want[(h["market_id"], g, aid, h["member_id"])] = (h["shares"], ps)
         sent = {(d["market_id"], d["game_id"], d["athlete_id"], d["member_id"]): d for d in p["dividends"]}

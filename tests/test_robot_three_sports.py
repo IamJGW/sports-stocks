@@ -70,7 +70,9 @@ class ThreeSports(unittest.TestCase):
         self.rate = {s: self.p.seasons[s]["rate"] for s in (self.nfl, self.nba, self.nhl)}
         self.p.add_market("league", [self.nfl, self.nba, self.nhl], "2026-09-01", "2027-04-30")
         self.p.add_market("nfl-only", [self.nfl], "2026-09-01", "2027-01-10")
-        early, late = "2026-09-01T12:00:00Z", "2026-11-02T06:00:00Z"   # late: after midnight Eastern, 2 Nov
+        # Record time is each game's kickoff. Jokic's game tips off 2026-11-03T02:30Z (9:30 p.m. Eastern, 2 Nov).
+        early, game_day = "2026-09-01T12:00:00Z", "2026-11-02T06:00:00Z"   # game_day: 1 a.m. Eastern, before tip-off
+        after_tip = "2026-11-03T02:31:00Z"
         self.hold = [
             ("league", "ann", f"{self.nfl}:4431452", 50, early),    # Drake Maye
             ("league", "ann", f"{self.nba}:3112335", 100, early),   # Nikola Jokic
@@ -79,7 +81,8 @@ class ThreeSports(unittest.TestCase):
             ("league", "ann", f"{self.nhl}:3895074", 60, early),    # Connor McDavid
             ("league", "ann", f"{self.nhl}:4063522", 30, early),    # Connor Ingram, the winning goalie
             ("league", "ann", f"{self.nhl}:5622", 10, early),       # Scott Wedgewood, 0 points
-            ("league", "bob", f"{self.nba}:3112335", 7, late),      # bought after record time: not paid
+            ("league", "bob", f"{self.nba}:3112335", 7, game_day),  # bought on game day before tip-off: paid
+            ("league", "dan", f"{self.nba}:3112335", 9, after_tip), # bought a minute after tip-off: not paid
             ("league", "bob", f"{self.nhl}:3041969", 33, early),    # Nathan MacKinnon
             ("nfl-only", "cat", f"{self.nfl}:4431452", 20, early),  # an NFL-only league is paid NFL only
         ]
@@ -114,6 +117,7 @@ class ThreeSports(unittest.TestCase):
             # Jokic 69.8 and Doncic 65.8 (test_adapter_nba_nhl has the sums)
             ("league", "ann", f"{self.nba}:3112335"): cents(100, 69.8, nba),
             ("league", "ann", f"{self.nba}:3945274"): cents(40, 65.8, nba),
+            ("league", "bob", f"{self.nba}:3112335"): cents(7, 69.8, nba),
             # McDavid 14.0, Ingram 4.7, Wedgewood 0 (a row, paying nothing), MacKinnon 9.0
             ("league", "ann", f"{self.nhl}:3895074"): cents(60, 14.0, nhl),
             ("league", "ann", f"{self.nhl}:4063522"): cents(30, 4.7, nhl),
