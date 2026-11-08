@@ -37,7 +37,14 @@ def econ():
 
 def nfl_tickers():
     """The NFL season's tickers: from the Mac's NFL save when there is one (what was uploaded), else worked out the
-    same way new_game.py did from data/nfl_2025.csv."""
+    same way new_game.py did from data/nfl_2025.csv. Plus the bigger NFL list's (data/listed_nfl_2026.csv, from
+    tools/seed_nfl.py), so the sandbox's added NFL athletes never share a ticker with the NBA or NHL either."""
+    bigger = os.path.join(ROOT, "data", "listed_nfl_2026.csv")
+    extra = {r["ticker"] for r in pricing.load_csv(bigger)} if os.path.exists(bigger) else set()
+    return extra | _nfl_save_tickers()
+
+
+def _nfl_save_tickers():
     save = os.path.join(ROOT, "save", "game.sqlite")
     if os.path.exists(save):
         conn = sqlite3.connect(f"file:{save}?mode=ro", uri=True)

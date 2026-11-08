@@ -5,6 +5,9 @@
   --save PATH                                   a different save (default save/game.sqlite)
   --check                                       upload nothing: only compare the project with the save (while the
                                                 online robot and the Mac both run, they must agree exactly)
+  --refresh                                     SANDBOX (live) only: also overwrite the derived rows (daily fair
+                                                values and group re-checks) with the save's, for a season rebuilt
+                                                with more athletes (tools/seed_nfl.py). Money rows never change.
 
 Copies only what every league shares: the season and its levers, athletes, groups and their re-checks, the schedule,
 stat lines, per-share payouts and daily fair values. Justin's own solo trades and dividends stay on the Mac.
@@ -62,6 +65,8 @@ PLAN = [
     ("fair_values", "day,athlete_id", "ignore"),
 ]
 KEYS = {t: c.split(",") for t, c, _ in PLAN}
+SEASON_TABLES = ("athletes", "groups", "group_checks", "games")   # the ones with a season_id column
+REFRESHED = ("group_checks", "fair_values")   # worked out from the season's points; no one's money is in them
 
 
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?Z$")
@@ -81,7 +86,7 @@ def check(project, sid, rows, skip=()):
     problems = []
     for table, sent in rows.items():
         filt = {"id": f"eq.{sid}"} if table == "seasons" else (
-            {"season_id": f"eq.{sid}"} if sent and "season_id" in sent[0] else {})
+            {"season_id": f"eq.{sid}"} if table in SEASON_TABLES else {})
         if table in ("stat_lines", "payouts"):
             filt = {"game_id": f"like.{sid}:*"}
         if table == "fair_values":
@@ -105,7 +110,10 @@ def main():
     ap.add_argument("target", choices=["test", "live"])
     ap.add_argument("--save", default=DEFAULT_SAVE)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--refresh", action="store_true")
     args = ap.parse_args()
+    if args.refresh and args.target != "live":
+        sys.exit("--refresh is for the sandbox (live) only; the playtest server's history stays as it was paid.")
     conn = sqlite3.connect(args.save)
     conn.row_factory = sqlite3.Row
     sid, rows = season_rows(conn)
@@ -119,6 +127,8 @@ def main():
                 print("  " + p)
             sys.exit(1 if problems else 0)
         for table, conflict, existing in PLAN:
+            if args.refresh and table in REFRESHED:
+                existing = "merge"
             project.insert(table, rows[table], on_conflict=conflict, existing=existing)
             print(f"{table}: {len(rows[table])} rows")
         problems = check(project, sid, rows)
