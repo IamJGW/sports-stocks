@@ -50,7 +50,7 @@ th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 <p class="sub">Every number on this page comes from the game's current settings.</p>
 <nav>
   <a href="#idea">The idea</a><a href="#trading">Buying and selling</a><a href="#dividends">Dividends</a>
-  <a href="#prices">Why prices move</a><a href="#winning">Net worth</a><a href="#day">A day in the game</a>
+  <a href="#prices">Why prices move</a><a href="#winning">Net worth</a><a href="#universal">Universal market</a><a href="#day">A day in the game</a>
 </nav>
 
 <section id="idea">
@@ -179,10 +179,28 @@ If wide receivers as a whole are paying 15% more than promised, their prices ris
 
 <section id="winning">
 <h2>Net worth: how you're scored</h2>
-<div class="formula">Net worth = cash + what selling all your shares would bring right now</div>
-<p>Your shares are valued at what the market maker would actually pay for all of them, at the sell price and
-including the drop a big sale causes. So buying a pile of one athlete to push his price up never makes you look
-richer than you are.</p>
+<div class="formula">Net worth = cash + each holding's shares × its fair value</div>
+<p>Your shares count at <b>fair value</b>, the price the stats give each athlete. Fair value only moves with what
+athletes score, never with trading, so buying a pile of one athlete to push his price up doesn't make you look richer:
+you pay above fair value to buy, and your net worth shows it.</p>
+<p>Your Portfolio also shows <b>if you sold everything now</b>: what the market maker would pay for all your shares at
+once, after the spread and the drop a big sale causes. It is always a little lower than net worth.</p>
+<p>The <b>account value</b> chart on your Portfolio shows your net worth at the end of each day.</p>
+</section>
+
+<section id="universal">
+<h2>The universal market</h2>
+<p>Besides your leagues there is one market everybody can join from the Leagues screen. It works like a league, with
+three differences: you start with <b>$10,000</b> instead of $100,000, there's no player limit, and it <b>never ends</b>.
+Starting small means you hold only a few athletes at first and build up from dividends and good trades.</p>
+</section>
+
+<section id="nextweek">
+<h2>Next 7 days on an athlete's page</h2>
+<p>Each athlete's page shows his games in the next 7 days, the <b>projected dividend</b> a share, and what his fair value
+would be after those games if he scores nothing, his projection, or double it. If he scores his projection his price
+stays about where it is; each point above or below moves it by the amount shown. The weekly group re-check can still
+nudge it a little. A week with no game pays nothing.</p>
 </section>
 
 <section id="day">

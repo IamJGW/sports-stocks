@@ -46,3 +46,8 @@ input[type=text], input[type=email], input[type=date], input[type=tel] { padding
 .book { display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:14px; } .book .bid { color:var(--up); } .book .ask { color:var(--down); }
 .chip.small { padding:3px 10px; min-height:32px; font-size:13px; }
 nav a { font-size:14px; }
+tr.me td { background:rgba(31,111,235,.08); font-weight:600; }
+.outlook { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-top:8px; }
+.outlook > div { border:1px solid var(--line); border-radius:8px; padding:8px; font-size:13px; }
+.outlook b { display:block; font-size:16px; }
+.chip.on .dim { color: inherit; opacity: .75; }   /* a count inside the selected sport chip */

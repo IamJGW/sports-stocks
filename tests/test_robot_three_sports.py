@@ -13,7 +13,7 @@ import unittest
 
 from helpers import ROOT, new_market, utc
 from adapters import espn_daily as D, espn_nba as B, espn_nfl, espn_nhl as H
-from engine import ledger as L, robot
+from engine import ledger as L, pricing, robot
 from fake_project import FakeProject
 from tools import seed_season as S
 from tools.nightly import online_seasons
@@ -191,6 +191,43 @@ class Recheck(unittest.TestCase):
         prior = sum(r[0] for r in conn.execute("SELECT prior_ptg FROM athletes WHERE team IN ('DEN', 'LAL')"))
         self.assertGreater(n, 1)
         self.assertAlmostEqual(out["promised"], prior)   # one team game each, weight 1 (the NFL's week 1 is 1.18)
+
+
+class TeamGamesPerGame(unittest.TestCase):
+    """The NBA and NHL play 3-4 games in a 7-day game week. Team games are counted per game, not per week, so an
+    athlete who scores exactly his prior in every game keeps his price, and his group's re-check sees 100%."""
+
+    def check(self, sport, team, opponents):
+        from engine import nightly as N
+        conn = S.build_save(sport, ":memory:", used=set())
+        econ = L.economy(conn)
+        a = conn.execute("SELECT id, grp, prior_ptg, fair_value FROM athletes WHERE team = ? "
+                         "ORDER BY prior_ptg DESC", (team,)).fetchone()
+        mult = conn.execute("SELECT multiplier FROM groups WHERE name = ?", (a["grp"],)).fetchone()[0]
+        for i, opp in enumerate(opponents):   # one game week, a game every other day
+            day = f"2026-10-{20 + 2 * i}"
+            conn.execute("INSERT INTO games VALUES (?, 1, ?, ?, ?, ?, 0, 'STATUS_FINAL', ?)",
+                         (f"g{i}", f"{day}T23:30:00Z", day, team, opp, f"{day}T23:59:00Z"))
+            conn.execute("INSERT INTO stat_lines VALUES (?, ?, ?, '{}', ?)", (f"g{i}", a["id"], team, a["prior_ptg"]))
+        tg, pts, promised = N.season_so_far(conn)[a["id"]]
+        self.assertEqual(tg, len(opponents))
+        self.assertEqual(promised, len(opponents))
+        N.update_fair_values(conn, "2026-10-26", econ)
+        fv = conn.execute("SELECT fair_value FROM athletes WHERE id = ?", (a["id"],)).fetchone()[0]
+        self.assertAlmostEqual(fv, max(0.01, pricing.fair_value(a["prior_ptg"] * mult, L.meta(conn, "rate"),
+                                                                econ, sport)), places=6)
+        out = {c["group"]: c for c in N.run_recheck(conn, 1, econ)}[a["grp"]]
+        # Promised: each group member's prior x his team's games that week (DEN plays 3, each opponent 1).
+        games = {team: len(opponents), **{o: 1 for o in opponents}}
+        want = sum(r["prior_ptg"] * games.get(r["team"], 0)
+                   for r in conn.execute("SELECT team, prior_ptg FROM athletes WHERE grp = ?", (a["grp"],)))
+        self.assertAlmostEqual(out["promised"], want)
+
+    def test_nba_three_game_week(self):
+        self.check("NBA", "DEN", ["LAL", "PHX", "UTA"])
+
+    def test_nhl_four_game_week(self):
+        self.check("NHL", "TOR", ["MTL", "BOS", "OTT", "DET"])
 
 
 if __name__ == "__main__":

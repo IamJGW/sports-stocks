@@ -130,7 +130,9 @@ class Robot(unittest.TestCase):
         self.assertIn(f"{t.isoformat()}: 1 games", out)
         self.assertIn(f"{t1.isoformat()}: 1 games", out)
 
-        self.assertEqual(self.dividends(ga), [])  # nobody held A at its kickoff
+        # Nobody here held A at its kickoff. Only this run's leagues: an earlier day's run leaves leagues that
+        # held A then and are still in their dates today, and they are rightly paid.
+        self.assertEqual([d for d in self.dividends(ga) if d["market_id"] in (l1, l2)], [])
         gb_paid = {(d["market_id"], d["shares"]): d["cents"] for d in self.dividends(gb) if d["market_id"] in (l1, l2)}
         self.assertEqual(gb_paid, {(l1, 100): N.dividend_cents(100, b_pts, RATE, 1.0)})  # not l2: it ended today
         self.assertAlmostEqual(self.p.select("payouts", game_id=f"eq.{ONLINE(gb)}")[0]["per_share"], b_pts * RATE, 12)

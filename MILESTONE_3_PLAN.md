@@ -178,3 +178,46 @@ Steps 2-5 move play money, so they stay on Opus. Step 6 follows the settled site
 four hand-written fixtures; `tests/fake_project.py` and three test files. Changed: `engine/robot.py` (`run_all`),
 `engine/nightly.py` (the NFL promise curve for the NFL only), `engine/ledger.py` (`create_game` can avoid other sports'
 tickers), `tools/nightly.py` (several seasons). 90 offline tests pass; the online tests were not run.
+
+**2026-11-08, team games counted per game** (Opus; branch `nba-nhl`, nothing pushed, no database touched).
+`nightly.season_so_far` counted a team's games by game *week* while adding up every game's points, so in the NBA and
+NHL (3-4 games a week) an athlete who scored exactly his prior in every game rose about 40% (NBA, 3 games) to 60%
+(NHL, 4 games) after one week, and each group's re-check saw roughly 3-4x its promise (so the multiplier would have
+climbed by the maximum step every week). It now counts every team game, and each game is promised its week's share
+(1 in the NBA and NHL). The NFL plays one game a week, so nothing changes there: on a copy of the local save (weeks
+1-9, 120 athletes) team games, points, promises, fair values and re-checks are identical before and after. Also: an
+athlete's "last team" is now taken in kickoff order, and a mid-week trade counts that whole week for his newer team.
+New test `TeamGamesPerGame` in `tests/test_robot_three_sports.py` (failed before, passes now). 94 offline tests pass;
+online tests not run. Not changed: `research/availability.py` (an NFL-only study that copies the old per-week rule).
+
+**2026-11-08, sandbox populated: NBA, NHL and a bigger NFL list** (Opus; branch `nba-nhl`, nothing pushed; SANDBOX
+only, the playtest server untouched). Asked by Justin: put NBA and NHL athletes on the sandbox, add a sport filter, and
+list more NFL players, picked by a preseason top-300 list so rookies and players with a poor 2025 who were expected to
+matter get in.
+- **NFL list** (`tools/seed_nfl.py`, `data/listed_nfl_2026.csv`): the 120 listed today, unchanged (ticker, prior,
+  start price; the season keeps its rate), plus the first 240 QB/RB/WR/TE in ESPN's preseason PPR draft ranks
+  (`tools/fetch_nfl_preseason.py` -> `data/nfl_preseason_2026.csv`; a top-300 board holds about 240 once kickers and
+  defenses are out). 252 in all, 132 added (about 40 rookies). Tried first: RotoWire's top 300 (February, before the
+  draft) and FantasyPros/4for4 (paywalled or blocked); ESPN's ranks skip numbers (players since dropped), hence "first
+  240 in order" rather than "rank 300 or better".
+- **Added athletes' prices:** ESPN's week-1 projection (made before kickoff, rescored at half a point a catch), scaled
+  per group by the listed 120's prior over their own ESPN projection (QB 0.74, RB 0.80, WR/TE 0.76): ESPN projects a
+  healthy game, the game's prior counts missed games and fall-back. Without the scale a rookie RB started at $70.83,
+  next to Bijan. 13 with no week-1 number (hurt) take the median of the 6 nearest at their position.
+- **Replay:** the robot's own code on the cached box scores, through 5 Nov (same as the Mac). The 120's 742 stat lines
+  and payouts match the Mac's save exactly; their fair values move 1.3% at most (bigger group re-checks). Games and
+  payouts the Mac paid keep its times (the old midnight rule before 18 Oct); added athletes' payouts use kickoff.
+- **Sandbox upload:** `upload_season.py live --save save/sandbox/nfl-2026.sqlite --refresh` (new `--refresh`, live
+  only: also overwrites derived fair values and group re-checks; payouts are final in the database). NBA and NHL
+  saves uploaded as built (150 each; NBA tickers changed where the new NFL ones took them, e.g. LeBron is LJAME).
+  The universal market picked up both by its trigger; "Sandbox league" is still NFL only (the reports key, step 3,
+  comes first). **Known:** `--check` shows 4 differences, the 120's payouts in the 5 Nov game, stored with replay
+  times by a first upload that stopped part-way; nobody holds anything from them and payouts can't be edited.
+- **Not yet on the sandbox:** NBA and NHL games. Their schedule and box scores come from the robot's first NBA/NHL run
+  (step 2 above, ESPN downloads that need Justin's OK), so those athletes show start prices and no games.
+- **Site** (`web/app.js`, `web/style.css`): the athlete list is every season the league trades; with more than one
+  sport, sport chips with counts (All sports / NFL / NBA / NHL), and each sport's position chips (NBA guards, forwards,
+  centers; NHL centers, wings, defense, goalies); the athlete page reads its own season's games and rate; the header
+  names the league's sports. A one-sport league looks as before. Checked on the sandbox site with the real athletes
+  (552) and a stand-in league; not checked signed in.
+- Tests: `tests/test_seed_nfl.py` (11). 105 offline tests pass; online tests not run.

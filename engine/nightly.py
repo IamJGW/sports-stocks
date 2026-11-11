@@ -144,32 +144,37 @@ def dividend_cents(shares, points, rate, boost):
 
 def season_so_far(conn, through_week=None, promise_by_week=None):
     """Per listed athlete: (team games played, fantasy points so far with negative games counted as zero, promised
-    games). Promised games add up each team game's weekly promise (1 for every game when there's no promise row)."""
-    q = "SELECT id, week, home, away FROM games WHERE processed_at IS NOT NULL"
+    games). Team games are counted per game, not per week: an NBA or NHL team plays 3-4 games in a 7-day game week,
+    and every one of them adds to both his points and his team games. Each team game is promised its week's share
+    of the season (1 when there's no promise row; the NFL plays one game a week, so per game and per week agree)."""
+    q = "SELECT id, week, kickoff, home, away FROM games WHERE processed_at IS NOT NULL"
     if through_week is not None:
         q += f" AND week <= {int(through_week)}"
     games = conn.execute(q).fetchall()
-    teams_by_week = {}
+    games_by_week = {}  # week -> {team: games that week}
     for g in games:
-        teams_by_week.setdefault(g["week"], set()).update((g["home"], g["away"]))
-    week_of = {g["id"]: g["week"] for g in games}
-    seen = {}  # athlete -> [(week, team, points)]
+        wk = games_by_week.setdefault(g["week"], {})
+        for t in (g["home"], g["away"]):
+            wk[t] = wk.get(t, 0) + 1
+    when = {g["id"]: (g["week"], g["kickoff"] or "") for g in games}
+    seen = {}  # athlete -> [((week, kickoff), team, points)]
     for r in conn.execute("SELECT game_id, athlete_id, team, points FROM stat_lines"):
-        if r["game_id"] in week_of:
-            seen.setdefault(r["athlete_id"], []).append((week_of[r["game_id"]], r["team"], r["points"]))
+        if r["game_id"] in when:
+            seen.setdefault(r["athlete_id"], []).append((when[r["game_id"]], r["team"], r["points"]))
     out = {}
     for a in conn.execute("SELECT id, team FROM athletes"):
-        apps = sorted(seen.get(a["id"], []))
+        apps = sorted(seen.get(a["id"], []), key=lambda x: x[0])   # in kickoff order, so 'last team' is the latest
         points = sum(max(0.0, p) for _, _, p in apps)
         team_games = promised = 0
-        for w, teams in teams_by_week.items():
+        for w, teams in games_by_week.items():
             # His team that week: the last team he played for up to then, else the first he played for later,
-            # else last season's team (an athlete who hasn't played at all this season).
-            earlier = [t for wk, t, _ in apps if wk <= w]
+            # else last season's team (an athlete who hasn't played at all this season). All that team's games
+            # that week count (a mid-week trade in the NBA or NHL counts the whole week for his newer team).
+            earlier = [t for (wk, _), t, _ in apps if wk <= w]
             team = earlier[-1] if earlier else (apps[0][1] if apps else a["team"])
-            if team in teams:
-                team_games += 1
-                promised += week_promise(promise_by_week, w)
+            n = teams.get(team, 0)
+            team_games += n
+            promised += n * week_promise(promise_by_week, w)
         out[a["id"]] = (team_games, points, promised)
     return out
 

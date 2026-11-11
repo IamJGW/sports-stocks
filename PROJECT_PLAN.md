@@ -220,7 +220,7 @@ Milestone 0 is done. Milestone 1's plan is `MILESTONE_1_PLAN.md`.
 | Order-matching bugs move money wrongly | Matching runs in one place on the server; every trade is logged; the beta includes a hand audit; Opus reviews this code |
 | Supabase pauses free projects after a week with no activity | The nightly robot touches it every day, so it never goes idle |
 | Friends drift away | Limit orders, the daily market report, and portfolios that keep earning while you're away |
-| The public stage outgrows free tools | Free feeds may not permit public use, and thousands of users may exceed free limits; we decide at Milestone 6 whether to pay for data or hosting, with real usage numbers in hand |
+| The public stage outgrows free tools | Free feeds may not permit public use, and thousands of users may exceed free limits; we decide at Milestone 6 whether to pay for data or hosting, with real usage numbers in hand. Decided 5 Nov 2026: ESPN's unofficial feeds are fine for private play but its terms bar commercial use, so before any ads or paid features we swap the adapters to licensed sources (likely nflverse for NFL, free under CC-BY; a paid vendor such as MySportsFeeds or BALLDONTLIE for NBA/NHL), picked on cost then. Stats are facts; avoid ESPN images and league logos |
 | Scope creep (thousands of athletes, ten sports) | Listed athletes only, three sports at launch |
 
 ## Next step

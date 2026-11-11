@@ -588,3 +588,15 @@ https://iamjgw.github.io/sports-stocks/ at desktop and iPhone size, with real em
   exactly. Only one real game was paid in those nights, so check the 1 Nov Sunday slate on the morning of 2 Nov before the switch.
 
 Migrations for the switch now include 006. Next: the live switch, about Tue 3 Nov, each part with Justin's OK; then step 7.
+
+**2026-11-02, the random-run failure of 1 Nov** (Opus; test project only, no database change). Nothing was wrong in the
+engine or the check. `test_online_random` is deterministic: a clean run has the same two bids on CCC2 at step 44 ($52.76,
+$51.62) with fair value $56.52 and the market maker selling from $58.76. The failing run showed him selling from $51.98,
+which is exactly fair value $50.00 at 190 shares held: another test run reset the shared pretend season mid-run, between
+`check_league` and the book read. That was before the test-run lock (`tests/online.py`, 1 Nov). The test now also checks
+each fair value is the one it set, so a repeat says "another run changed the pretend season" instead of looking like a
+matching bug.
+
+A second, new failure turned up today: `test_online_robot` expected no dividends at all for its own game, but leagues left
+by yesterday's runs still held that athlete at midnight and are still in their dates, so they were rightly paid. The
+check now looks only at this run's leagues, as its other checks already did. Then three full runs in a row: 108 of 108.
