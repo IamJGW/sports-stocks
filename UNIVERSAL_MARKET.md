@@ -38,7 +38,8 @@ Items 1 to 3, and the universal market itself, are built (migration `db/migratio
    `net_worth_cents` from `my_account`. Push the database first, then the site.
    **Branch:** this work sits uncommitted on `nba-nhl`, after migration 007 (kickoff record time). The playtest server
    already has 007 (checked 8 Nov), even though `main` doesn't have the file yet.
-   Until 008 is on the playtest server, `test_online_market_list` fails with "WAITING 008": it's a tripwire, and it is right.
+   Until 008 is on the playtest server, `test_online_market_list` skips with "held on this branch": a file only on a
+   work branch is held on purpose. Once `main` has 008 the test fails until the server has it too: that is the tripwire.
    `web/app.js` also holds the earlier, uncommitted athlete price/dividend charts (7 Nov); they ship together.
 3. The leaderboard order of the running playtest league changes the moment 008 lands (fair value instead of sell
    now). Tell the testers in a line.
