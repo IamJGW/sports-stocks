@@ -261,23 +261,34 @@ async function player(id, my) {
     <div class="card"><b>Recent trades</b>${ts.slice(0, 15).map(t => `<div class="small">${new Date(t.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${t.buyer_id === id ? "bought" : "sold"} ${t.shares} ${by[t.athlete_id].ticker} for ${cents(t.cents)}</div>`).join("") || `<div class="dim">None.</div>`}</div>`;
 }
 
-// ---- Morning report
+// ---- Morning report: the whole NFL week (Tuesday to Monday), so a quiet Monday night doesn't hide Sunday's dividends
+const weekStart = iso => {   // the Tuesday on or before an Eastern day (YYYY-MM-DD)
+  const t = new Date(iso + "T12:00:00Z");
+  t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 5) % 7);
+  return t.toISOString().slice(0, 10);
+};
+
 async function report() {
   const my = ++token;
   await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
-  const rows = await q(sb.from("reports").select("day,body").eq("market_id", league.id).order("day", { ascending: false }).limit(1)); if (my !== token) return;
-  if (!rows.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
-  const { day: d, body: r } = rows[0], list = await loadAthletes(); if (my !== token) return;
-  const by = Object.fromEntries(list.map(a => [a.id, a]));
+  const recent = await q(sb.from("reports").select("day,body").eq("market_id", league.id).order("day", { ascending: false }).limit(7)); if (my !== token) return;
+  if (!recent.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
+  const from = weekStart(recent[0].day), rows = recent.filter(x => x.day >= from);
   const mover = m => `<tr><td>${esc(m.name)} <span class="dim small">${m.ticker}</span></td><td class="num">${money(m.before)} → ${money(m.after)}</td><td class="num ${cls(m.change)}">${m.change > 0 ? "+" : ""}${(m.change * 100).toFixed(1)}%</td></tr>`;
-  view.innerHTML = `<h2 style="margin-top:0">Report for games on ${day(d)}</h2>
+  // The week: dividends added up over every day, net worth from the newest report.
+  const paid = {};
+  rows.forEach(x => (x.body.players || []).forEach(p => { paid[p.display_name] = (paid[p.display_name] || 0) + (p.dividend_cents || 0); }));
+  const span = rows.length > 1 ? `${day(rows[rows.length - 1].day)} to ${day(rows[0].day)}` : day(rows[0].day);
+  const week = `<div class="card"><b>This week so far (games ${span})</b><table>${(rows[0].body.players || []).map(p => `<tr><td>${esc(p.display_name)}</td><td class="num dim">+${cents(paid[p.display_name] || 0)} dividends</td><td class="num">${cents(p.net_worth_cents)}</td></tr>`).join("")}</table></div>`;
+  const oneDay = ({ day: d, body: r }) => `<h3>Games on ${day(d)}</h3>
     ${r.games?.length ? `<div class="card small">${r.games.map(esc).join("<br>")}</div>` : ""}
     <div class="card"><b>Players</b><table>${(r.players || []).map(p => `<tr><td>${esc(p.display_name)}</td><td class="num dim">+${cents(p.dividend_cents)} dividends</td><td class="num">${cents(p.net_worth_cents)}</td></tr>`).join("")}</table></div>
     ${(r.overnight_fills || []).length ? `<div class="card"><b>Filled overnight</b>${r.overnight_fills.map(f => `<div class="small">${esc(f.display_name)}'s ${f.side === "buy" ? "buy" : "sale"} of ${f.shares} ${esc(f.ticker)}${f.kind === "limit" ? ` at ${cents(f.limit_cents)}` : ""} filled at ${cents(f.cents / f.shares)} overnight</div>`).join("")}</div>` : ""}
     ${(r.top_dividends || []).length ? `<div class="card"><b>Biggest dividends</b><table>${r.top_dividends.map(t => `<tr><td>${esc(t.name)} <span class="dim small">${t.ticker}</span></td><td class="num">${t.points.toFixed(2)} pts</td><td class="num">${money(t.per_share, 3)}/sh</td></tr>`).join("")}</table></div>` : ""}
     ${(r.gainers || []).length ? `<div class="card"><b>Biggest rises</b><table>${r.gainers.map(mover).join("")}</table></div><div class="card"><b>Biggest falls</b><table>${(r.losers || []).map(mover).join("")}</table></div>` : ""}
     ${(r.busiest || []).length ? `<div class="card"><b>Busiest stocks</b>${r.busiest.map(b => `<div class="small">${esc(b.name)} ${b.ticker}: ${b.shares} shares in ${b.trades} trades</div>`).join("")}</div>` : ""}
-    ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}
+    ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}`;
+  view.innerHTML = `<h2 style="margin-top:0">This week's reports</h2>${week}${rows.map(oneDay).join("")}
     <div class="helpline dim">What happens overnight: <a href="#/rules/day">a day in the game</a></div>`;
 }
 
