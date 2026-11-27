@@ -1,7 +1,8 @@
 """The nightly job, run by hand: python3 tools/nightly.py
 
 Fetches every finished game since the last run, checks the box scores, pays dividends, updates fair values, runs
-the weekly group re-check after each NFL week, and writes the market report (also saved in save/reports/).
+the weekly group re-check after each NFL week, and writes the market report (also saved in save/reports/). Then it
+moves traded athletes to the team ESPN's rosters list them on (not with --as-of or --offline; see TEAM_MOVES.md).
 
 Options:
   --as-of 2026-10-12   run as if it were 4 a.m. Eastern that morning (for catching up or replaying)
@@ -28,6 +29,21 @@ DEFAULT_SAVE = os.path.join(ROOT, "save", "game.sqlite")
 def as_of(text):
     y, m, d = map(int, text.split("-"))
     return datetime(y, m, d, 4, 0, tzinfo=L.EASTERN).astimezone(timezone.utc)
+
+
+def sync_rosters(conn, now, args):
+    """Move traded athletes to the team ESPN's rosters list them on today. Only at the real time and online: rosters
+    are today's, so a replay (--as-of) or an offline run leaves teams to the stat lines."""
+    if args.offline or args.as_of:
+        return
+    try:
+        rosters = feed.team_rosters()
+    except feed.FeedError as e:
+        print(f"Teams not checked this run: {e}")
+        return
+    text = N.teams_text(conn, N.sync_teams(conn, rosters, now))
+    if text:
+        print(text)
 
 
 def check_corrections(conn, week):
@@ -76,6 +92,7 @@ def main():
             parsed = N.fetch_day(conn, day, feed, offline=args.offline)
         except N.NotReady as e:
             print(f"Stopped at {day}; nothing paid for it:\n{e}")
+            sync_rosters(conn, now, args)
             sys.exit(1)
         report = N.process_day(conn, day, parsed, now)
         text = N.report_text(report)
@@ -97,6 +114,7 @@ def main():
                   + (f", group re-check after week {report['group_checks'][0]['week']}" if report["group_checks"] else ""))
         else:
             print(text + "\n")
+    sync_rosters(conn, now, args)
     write_hand_checks(conn, weeks, args.save)
 
 
@@ -115,7 +133,8 @@ def main_online(args):
         return 1
     now = as_of(args.as_of) if args.as_of else datetime.now(timezone.utc)
     print(f"Online robot: {args.target} project, season {season}, as of {now:%Y-%m-%d %H:%M} UTC.")
-    return robot.run(project, season, feed, now, offline=args.offline, quiet=args.quiet)
+    return robot.run(project, season, feed, now, offline=args.offline, quiet=args.quiet,
+                     rosters=not (args.offline or args.as_of))
 
 
 def write_hand_checks(conn, weeks, save):

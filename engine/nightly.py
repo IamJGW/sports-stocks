@@ -134,6 +134,54 @@ def process_day(conn, day, parsed, now):
     return report
 
 
+# ---- Teams
+
+def sync_teams(conn, rosters, now):
+    """Move athletes to the team ESPN's rosters list them on today, so the market maker steps out at his new team's
+    kickoff (ledger.current_team_game, private.mm_out in 004_trading.sql: both read athletes.team).
+
+    Before this, athletes.team changed only when a game was processed, so a traded or newly signed athlete's first
+    game for his new team left the market maker open at a price that lagged the game (Cousins, Brissett, Harrison Jr.
+    in 2026). Run it after the day's games are processed, so a stat line's team never undoes it.
+
+    Left as they are: athletes on no roster (free agents) or on more than one; and anyone the market maker is out of
+    right now, since moving him would reopen him while a game he played in waits to be paid (a set-aside or stuck
+    box score). He moves on a later run, once that game is processed.
+    Returns {"moved": [(id, old, new)], "waiting": [(id, old, new)], "unclear": [(id, [teams])]}; changes this save
+    only (the robot sends "moved" to the database)."""
+    out = {"moved": [], "waiting": [], "unclear": []}
+    if not rosters:
+        return out
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for a in conn.execute("SELECT * FROM athletes ORDER BY id").fetchall():
+            teams = sorted(set(rosters.get(a["id"], [])))
+            if len(teams) > 1:
+                out["unclear"].append((a["id"], teams))
+            if len(teams) != 1 or teams[0] == a["team"]:
+                continue
+            if L.current_team_game(conn, a, now):
+                out["waiting"].append((a["id"], a["team"], teams[0]))
+                continue
+            conn.execute("UPDATE athletes SET team = ? WHERE id = ?", (teams[0], a["id"]))
+            out["moved"].append((a["id"], a["team"], teams[0]))
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return out
+
+
+def teams_text(conn, result):
+    """One line per change, for the run's output; empty when nothing changed."""
+    name = {r["id"]: f"{r['name']} ({r['ticker']})" for r in conn.execute("SELECT id, name, ticker FROM athletes")}
+    lines = [f"Team change: {name[i]} {old} -> {new}." for i, old, new in result["moved"]]
+    lines += [f"Team change waits: {name[i]} {old} -> {new} after his {old} game is paid." for i, old, new in
+              result["waiting"]]
+    lines += [f"Team unclear: {name[i]} is on {', '.join(t)} rosters; left as is." for i, t in result["unclear"]]
+    return "\n".join(lines)
+
+
 def dividend_cents(shares, points, rate, boost):
     """One holder's payout for one game, rounded once to the nearest cent (half a cent rounds up)."""
     exact = shares * max(0.0, points) * rate * boost * 100
