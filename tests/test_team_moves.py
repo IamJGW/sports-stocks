@@ -7,6 +7,7 @@ list them on (nightly.sync_teams), and both the offline engine and the database 
 import os
 import re
 import unittest
+from unittest import mock
 
 from helpers import ROOT, FakeFeed, eastern, new_market
 from adapters import espn_nfl as E
@@ -194,6 +195,92 @@ class RosterFeed(unittest.TestCase):
 
     def test_offline_reads_no_rosters(self):
         self.assertIsNone(E.team_rosters(offline=True))
+
+    def test_team_list_in_an_odd_shape_is_refused(self):
+        def teams(rows):
+            return {"sports": [{"leagues": [{"teams": rows}]}]}
+        good = [{"team": {"id": str(i), "abbreviation": f"T{i}"}} for i in range(32)]
+        for bad in (None, [], "teams", {"sports": {}}, {"sports": [{"leagues": "x"}]}, teams(None), teams("x" * 32),
+                    teams({f"T{i}": i for i in range(32)}), teams([["T"]] * 32),
+                    teams(good[:31] + [{"team": {"abbreviation": "T31"}}]),
+                    teams(good[:31] + [{"team": {"id": "31", "abbreviation": None}}]),
+                    teams(good[:31] + [{"team": {"id": None, "abbreviation": "T31"}}]),
+                    teams(good[:31] + [{"team": {"id": "31", "abbreviation": "T0"}}])):
+            with self.assertRaises(E.FeedError, msg=repr(bad)[:80]):
+                E.parse_teams(bad)
+
+    def test_roster_in_an_odd_shape_is_refused(self):
+        ids = [str(i) for i in range(45)]
+        good = roster("HOU", ids)
+
+        def changed(**parts):
+            return {**good, **parts}
+        no_id = changed(athletes=[{"items": [{"id": i} for i in ids] + [{"name": "No Id"}]}])
+        null_id = changed(athletes=[{"items": [{"id": i} for i in ids] + [{"id": None}]}])
+        for bad in (None, [], "roster", changed(season=None), changed(season="2026"), changed(season=[2026]),
+                    changed(team=None), changed(team="HOU"), changed(athletes=None), changed(athletes="x"),
+                    changed(athletes={"offense": ids}), changed(athletes=[None]), changed(athletes=[["x"]]),
+                    changed(athletes=[{"items": None}]), changed(athletes=[{"items": "abc"}]),
+                    changed(athletes=[{"items": {"a": 1}}]), changed(athletes=[{"items": [None]}]),
+                    changed(athletes=[{"items": [ids]}]), no_id, null_id):
+            with self.assertRaises(E.FeedError, msg=repr(bad)[:80]):
+                E.parse_rosters({"HOU": bad})
+        self.assertEqual(len(E.parse_rosters({"HOU": good})), 45)   # the well-formed one still reads
+
+    def test_a_reply_that_is_not_json_is_a_feed_error(self):
+        class Reply:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b"<html>Service Unavailable</html>"
+        with mock.patch.object(E.urllib.request, "urlopen", lambda *a, **k: Reply()), \
+                mock.patch.object(E.time, "sleep", lambda s: None):
+            with self.assertRaises(E.FeedError):
+                E.team_rosters()
+
+
+class OddProject(RecordingProject):
+    """Stands in for engine.online.Project for a whole robot run with nothing to pay: keeps every rpc."""
+
+    def __init__(self):
+        super().__init__()
+        self.rpcs = []
+
+    def rpc(self, name, **args):
+        self.rpcs.append(name)
+        return []
+
+    def select(self, table, **filters):
+        return [{"id": "m1"}] if table == "markets" else []
+
+
+class RobotSurvivesOddRosters(unittest.TestCase):
+    def test_odd_roster_reply_is_logged_and_leagues_still_close(self):
+        """A roster reply in an unknown shape used to raise AttributeError after payouts and skip end_leagues."""
+        c = new_market()
+        team_list = {"sports": [{"leagues": [{"teams": [{"team": {"id": str(i), "abbreviation": f"T{i}"}}
+                                                        for i in range(32)]}]}]}
+        replies = {"teams": team_list}
+
+        def fake_get(url):
+            return replies.get(url.rsplit("/", 1)[-1], {"season": "2026", "athletes": "none"})
+        p, said = OddProject(), []
+        with mock.patch.object(E, "_get", fake_get), \
+                mock.patch.object(robot, "mirror", lambda project, season: (c, set())), \
+                mock.patch.object(robot, "push_schedule", lambda *a: 0), \
+                mock.patch.object(N, "sync_schedule", lambda *a, **k: None), \
+                mock.patch.object(N, "days_to_process", lambda *a: []):
+            code = robot.run(p, "nfl-2026", E, eastern(2026, 9, 16, 4), log=said.append, rosters=True)
+        self.assertEqual(code, 0)
+        self.assertTrue(any(s.startswith("Teams not checked this run:") and "shape" in s for s in said), said)
+        self.assertEqual(p.updates, [])
+        self.assertEqual(p.rpcs[0], "end_leagues")
+        self.assertIn("check_league", p.rpcs)
+        self.assertEqual(p.rpcs[-1], "robot_finish")
 
 
 class SameRuleOnlineAndOffline(unittest.TestCase):

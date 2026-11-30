@@ -239,9 +239,15 @@ def team_rosters(offline=False):
 def parse_teams(raw):
     """[(ESPN team id, abbreviation)] for the league's 32 teams."""
     try:
-        teams = [(str(t["team"]["id"]), t["team"]["abbreviation"]) for t in raw["sports"][0]["leagues"][0]["teams"]]
+        teams = [(t["team"]["id"], t["team"]["abbreviation"]) for t in raw["sports"][0]["leagues"][0]["teams"]]
     except (KeyError, IndexError, TypeError):
         raise FeedError("The team list came back in a shape we don't know.")
+    if not all(isinstance(i, (str, int)) and not isinstance(i, bool) and str(i) and isinstance(a, str) and a
+               for i, a in teams):
+        raise FeedError("The team list has a team without an id or abbreviation.")
+    teams = [(str(i), a) for i, a in teams]
+    if len({a for _, a in teams}) != len(teams):
+        raise FeedError("The team list names the same team twice.")
     if len(teams) != 32:
         raise FeedError(f"The team list has {len(teams)} teams, not 32.")
     return teams
@@ -251,15 +257,21 @@ def parse_rosters(raws):
     """raws: {abbreviation: raw roster}. Checks each roster is this season's, for the team asked for, and full."""
     where = {}
     for abbr, raw in raws.items():
-        if raw.get("season", {}).get("year") != SEASON:
+        try:
+            year, got = raw.get("season", {}).get("year"), raw.get("team", {}).get("abbreviation")
+            ids = [a["id"] for group in raw.get("athletes", []) for a in group.get("items", [])]
+        except (AttributeError, KeyError, TypeError):
+            raise FeedError(f"{abbr}'s roster came back in a shape we don't know.")
+        if year != SEASON:
             raise FeedError(f"{abbr}'s roster came back for a different season.")
-        if raw.get("team", {}).get("abbreviation") != abbr:
-            raise FeedError(f"Asked for {abbr}'s roster, got {raw.get('team', {}).get('abbreviation')}'s.")
+        if got != abbr:
+            raise FeedError(f"Asked for {abbr}'s roster, got {got}'s.")
+        if not all(isinstance(i, (str, int)) and not isinstance(i, bool) and str(i) for i in ids):
+            raise FeedError(f"{abbr}'s roster lists a player without an id.")
         n = 0
-        for group in raw.get("athletes", []):
-            for a in group.get("items", []):
-                where.setdefault(str(a["id"]), []).append(abbr)
-                n += 1
+        for i in ids:
+            where.setdefault(str(i), []).append(abbr)
+            n += 1
         if n < 40:  # a real NFL roster is 53 plus reserve lists; fewer means a broken download
             raise FeedError(f"{abbr}'s roster lists only {n} players.")
     return where
