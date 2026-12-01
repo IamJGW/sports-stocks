@@ -132,6 +132,7 @@ class Run:
 
     def open_athlete(self, ticker):
         self.tab.hash(f"#/athlete/{ticker}")
+        self.tab.wait_text(".hero .tick", ticker)   # this page, not the one before it still on screen
         self.tab.wait_text("#mm", "Market maker")
         self.tab.wait_text("#book", "Bids")
 
@@ -625,8 +626,9 @@ class Run:
               f"Buying 2 units made these trades instead of one unit trade for {cost} cents: {mine}")
         self.shot("B18", "bought")
         t.hash("#/portfolio")
-        t.wait_text("#view", f"{x['name']} index")
-        check(" units" in t.text("#view"), "The portfolio doesn't show units.")
+        t.wait(f"[...document.querySelectorAll('#view table td')].some(td => td.innerText.includes({json.dumps(x['name'] + ' index')}))",
+               20, "the index on the Portfolio's holdings")
+        check(" units" in t.text("#view table"), "The portfolio doesn't show units.")
         self.shot("B18", "portfolio")
 
 
