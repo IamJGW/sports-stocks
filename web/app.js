@@ -21,6 +21,7 @@ const easternToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America
 let athletes = null, athletesFor = "";
 const leagueSeasons = () => (league && league.seasons && league.seasons.length ? league.seasons : [SS.season]);
 const sportOf = sid => String(sid).split("-")[0].toUpperCase();
+const offered = () => (SS.seasons && SS.seasons.length ? SS.seasons : [SS.season]);   // the sports a new league can trade
 async function loadAthletes() {
   const ids = leagueSeasons(), key = ids.join(",");
   if (!athletes || athletesFor !== key) {
@@ -102,6 +103,7 @@ async function leagues() {
       <input type="text" id="cd" placeholder="Your display name" maxlength="24">
       <label class="dim small">Starts</label><input type="date" id="cs" value="${today}" min="${today}">
       <label class="dim small">Ends</label><input type="date" id="ce">
+      ${offered().length > 1 ? `<div class="small">Sports: ${offered().map(sid => `<label><input type="checkbox" class="cseason" value="${esc(sid)}" checked> ${sportOf(sid)}</label>`).join(" ")}</div>` : ""}
       <button class="go" id="create">Create</button></div>
     <p><button class="link" id="so">Sign out (${esc(user.email)})</button></p>`;
   const leagues2 = async msg => { await leagues(); if (msg) $("#out").innerHTML = `<div class="msg ok">${esc(msg)}</div>`; };
@@ -120,7 +122,13 @@ async function leagues() {
   };
   if ($("#ujoin")) $("#ujoin").onclick = () => run(async () => { const r = await rpc("join_universal", { p_display_name: $("#un").value }); store.set("league", r.market_id); }, "You're in the universal market.");
   $("#join").onclick = () => run(async () => { const r = await rpc("join_league", { p_code: $("#jc").value, p_display_name: $("#jn").value }); store.set("league", r.market_id); history.replaceState(null, "", location.pathname + "#/leagues"); }, "Joined.");
-  $("#create").onclick = () => run(async () => { const r = await rpc("create_league", { p_name: $("#cn").value, p_season: SS.season, p_starts_on: $("#cs").value, p_ends_on: $("#ce").value, p_display_name: $("#cd").value }); store.set("league", r.market_id); }, "League created.");
+  $("#create").onclick = () => run(async () => {
+    const base = { p_name: $("#cn").value, p_starts_on: $("#cs").value, p_ends_on: $("#ce").value, p_display_name: $("#cd").value };
+    // Several sports: create_league(name, seasons[], ...) from db/migrations/010; one sport: the original call.
+    const picked = offered().length > 1 ? [...document.querySelectorAll(".cseason:checked")].map(x => x.value) : offered();
+    if (!picked.length) throw new Error("Choose at least one sport.");
+    const r = await rpc("create_league", picked.length > 1 ? { ...base, p_seasons: picked } : { ...base, p_season: picked[0] });
+    store.set("league", r.market_id); }, "League created.");
   $("#so").onclick = async () => { await sb.auth.signOut(); user = null; league = null; location.hash = "#/signin"; route(); };
 }
 
@@ -538,20 +546,26 @@ async function player(id, my) {
 async function report() {
   const my = ++token;
   await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
-  const rows = await q(sb.from("reports").select("day,body").eq("market_id", league.id).order("day", { ascending: false }).limit(1)); if (my !== token) return;
-  if (!rows.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
-  const { day: d, body: r } = rows[0], list = await loadAthletes(); if (my !== token) return;
-  const by = Object.fromEntries(list.map(a => [a.id, a]));
+  // One report per sport and day (db/migrations/010); "*" so this also reads reports written before season_id existed.
+  const latest = await q(sb.from("reports").select("day").eq("market_id", league.id).order("day", { ascending: false }).limit(1)); if (my !== token) return;
+  if (!latest.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
+  const rows = await q(sb.from("reports").select("*").eq("market_id", league.id).eq("day", latest[0].day)); if (my !== token) return;
+  rows.sort((a, b) => String(a.season_id || "").localeCompare(String(b.season_id || "")));
+  const list = await loadAthletes(); if (my !== token) return;
+  view.innerHTML = rows.map(x => sportReport(x.day, x.body, rows.length > 1 ? sportOf(x.season_id) : "")).join("") +
+    `<div class="helpline dim">What happens overnight: <a href="#/rules/day">a day in the game</a></div>`;
+}
+
+function sportReport(d, r, sport) {
   const mover = m => `<tr><td>${esc(m.name)} <span class="dim small">${m.ticker}</span></td><td class="num">${money(m.before)} → ${money(m.after)}</td><td class="num ${cls(m.change)}">${m.change > 0 ? "+" : ""}${(m.change * 100).toFixed(1)}%</td></tr>`;
-  view.innerHTML = `<h2 style="margin-top:0">Report for games on ${day(d)}</h2>
+  return `<h2 style="margin-top:0">${sport ? esc(sport) + " report" : "Report"} for games on ${day(d)}</h2>
     ${r.games?.length ? `<div class="card small">${r.games.map(esc).join("<br>")}</div>` : ""}
     <div class="card"><b>Players</b><table>${(r.players || []).map(p => `<tr><td>${esc(p.display_name)}</td><td class="num dim">+${cents(p.dividend_cents)} dividends</td><td class="num">${cents(p.net_worth_cents)}</td></tr>`).join("")}</table></div>
     ${(r.overnight_fills || []).length ? `<div class="card"><b>Filled overnight</b>${r.overnight_fills.map(f => `<div class="small">${esc(f.display_name)}'s ${f.side === "buy" ? "buy" : "sale"} of ${f.shares} ${esc(f.ticker)}${f.kind === "limit" ? ` at ${cents(f.limit_cents)}` : ""} filled at ${cents(f.cents / f.shares)} overnight</div>`).join("")}</div>` : ""}
     ${(r.top_dividends || []).length ? `<div class="card"><b>Biggest dividends</b><table>${r.top_dividends.map(t => `<tr><td>${esc(t.name)} <span class="dim small">${t.ticker}</span></td><td class="num">${t.points.toFixed(2)} pts</td><td class="num">${money(t.per_share, 3)}/sh</td></tr>`).join("")}</table></div>` : ""}
     ${(r.gainers || []).length ? `<div class="card"><b>Biggest rises</b><table>${r.gainers.map(mover).join("")}</table></div><div class="card"><b>Biggest falls</b><table>${(r.losers || []).map(mover).join("")}</table></div>` : ""}
     ${(r.busiest || []).length ? `<div class="card"><b>Busiest stocks</b>${r.busiest.map(b => `<div class="small">${esc(b.name)} ${b.ticker}: ${b.shares} shares in ${b.trades} trades</div>`).join("")}</div>` : ""}
-    ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}
-    <div class="helpline dim">What happens overnight: <a href="#/rules/day">a day in the game</a></div>`;
+    ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}`;
 }
 
 // ---- How it works (same page as web/rules.html)

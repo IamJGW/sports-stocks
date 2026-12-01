@@ -130,6 +130,9 @@ class ThreeSports(unittest.TestCase):
         self.assertGreater(want[("league", "ann", f"{self.nhl}:3895074")], 0)
         for s in (self.nfl, self.nba, self.nhl):
             self.assertEqual(self.p.status[s].get("reason"), None)
+        # One report per sport for the day both the NBA and NHL played (010: reports keyed on league, day, season)
+        self.assertEqual(sorted(k[2] for k in self.p.reports if k[:2] == ("league", "2026-11-02")),
+                         sorted([self.nba, self.nhl]))
         self.assertEqual(self.p.status[self.nba]["last_day"], "2026-11-02")
         self.assertEqual(self.p.status[self.nhl]["last_day"], "2026-11-02")
 

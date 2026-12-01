@@ -21,6 +21,7 @@ class FakeProject:
         self.seasons, self.athletes, self.groups, self.group_checks = {}, {}, {}, {}
         self.games, self.stat_lines, self.payouts, self.dividends = {}, [], [], []
         self.markets, self.holdings, self.status, self.calls = [], [], {}, []
+        self.reports = {}   # (league, day, season) -> the robot's shared report
 
     # ---- Setting up
 
@@ -139,9 +140,11 @@ class FakeProject:
         for g in games:
             self.games[g]["processed_at"] = "2026-12-01T09:00:00+00:00"
         self.status.setdefault(p_season, {})["last_day"] = p_day
+        paying = [m for m in self.markets if p_season in m["seasons"] and m["starts_on"] <= p_day <= m["ends_on"]]
+        for m in paying:   # one report per league, day and sport (db/migrations/010_seasons_per_league.sql)
+            self.reports[(m["id"], p_day, p_season)] = dict(p.get("report") or {})
         return {"day": p_day, "games": len(games), "dividend_cents": sum(d["cents"] for d in p["dividends"]),
-                "fills": 0, "reports": sum(1 for m in self.markets if p_season in m["seasons"]
-                                           and m["starts_on"] <= p_day <= m["ends_on"])}
+                "fills": 0, "reports": len(paying)}
 
     def _end_leagues(self, p_today):
         return []
