@@ -57,7 +57,7 @@ class Site(unittest.TestCase):
         for p in paths:
             self.assertFalse(p.startswith("/"), f"{p} would miss the /sports-stocks/ folder")
             if not p.startswith("http"):
-                self.assertTrue(os.path.exists(os.path.join(WEB, p)), p)
+                self.assertTrue(os.path.exists(os.path.join(WEB, p.split("?")[0])), p)  # ?v= only makes phones refetch
 
     def test_no_secret_in_the_site(self):
         for folder, _, names in os.walk(WEB):
