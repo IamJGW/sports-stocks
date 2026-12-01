@@ -241,6 +241,14 @@ class IndexUnits(unittest.TestCase):
                                                     if not (w["index_id"] == HOU and w["athlete_id"] == ONLINE("IX3"))])
         refused("weights of " + HOU, index_weights=[{**w, "shares_per_unit": w["shares_per_unit"] * 1.001}
                                                     if w["index_id"] == HOU else w for w in rows["index_weights"]])
+        # Equal weights (012's rule) are refused since 013 whenever fair values differ.
+        fair = {a["id"]: a["fair_value"] for a in rows["athletes"]}
+        hou = [w for w in rows["index_weights"] if w["index_id"] == HOU]
+        nav = [a["fair_value"] for a in rows["athletes"] if a["id"] == HOU][0]
+        if len({round(fair[w["athlete_id"]], 6) for w in hou}) > 1:
+            refused("weights of " + HOU, index_weights=[
+                {**w, "shares_per_unit": nav / (len(hou) * fair[w["athlete_id"]])} if w["index_id"] == HOU else w
+                for w in rows["index_weights"]])
         # A unit payout 0.1% high, with dividends that match it (so robot_day's own recount passes): 012 refuses it.
         per = {x["game_id"]: x["per_share"] * 1.001 for x in rows["payouts"] if x["athlete_id"] == HOU}
         refused("dividend of " + HOU,
