@@ -1,20 +1,11 @@
 /* Sports Stocks look (Dec 2026): dark-first, big numbers, rounded cards, green/red for money moving.
-   Colours are tokens; the light set follows the phone's light mode. */
+   Colours are tokens. Dark only (owner, 1 Dec 2026): there is no light set. */
 :root {
   --bg:#0a0d14; --card:#121722; --card2:#1a2130; --line:rgba(255,255,255,.07); --ink:#f2f5fa; --dim:#8a94a7;
   --accent:#8b7dff; --accent-soft:rgba(139,125,255,.16); --on-accent:#fff;
   --up:#22d68c; --up-soft:rgba(34,214,140,.14); --down:#ff5c6c; --down-soft:rgba(255,92,108,.14); --on-up:#03150d;
   --gold:#ffc542; --silver:#c3cad6; --bronze:#d9925b; --shadow:none; --glass:rgba(10,13,20,.78);
   color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg:#f4f5f9; --card:#fff; --card2:#eef0f6; --line:rgba(14,19,32,.08); --ink:#0e1320; --dim:#667085;
-    --accent:#5b4bf5; --accent-soft:rgba(91,75,245,.1); --up:#0a9e62; --up-soft:rgba(10,158,98,.1);
-    --down:#e5394b; --down-soft:rgba(229,57,75,.09); --on-up:#fff; --gold:#e8a800; --silver:#9aa3b2; --bronze:#c17a43;
-    --shadow:0 1px 2px rgba(14,19,32,.04), 0 4px 16px rgba(14,19,32,.05); --glass:rgba(244,245,249,.82);
-    color-scheme: light;
-  }
 }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html { background:var(--bg); }
@@ -67,7 +58,6 @@ h3 { font-size:15px; margin:22px 2px 8px; color:var(--dim); font-weight:700; }
 /* Initials in a circle, tinted per team */
 .av { width:40px; height:40px; flex:none; border-radius:50%; display:grid; place-items:center; font-size:14px; font-weight:800; letter-spacing:-.02em;
   color:hsl(var(--h) 80% 82%); background:hsl(var(--h) 45% 24%); }
-@media (prefers-color-scheme: light) { .av { color:hsl(var(--h) 60% 32%); background:hsl(var(--h) 70% 92%); } }
 .av.lg { width:56px; height:56px; font-size:19px; }
 .av.sm { width:30px; height:30px; font-size:11px; }
 
