@@ -637,3 +637,9 @@ reports, create_league or the index tables):
   makes the value-by-day sums quick (tester04, 278 pretend leagues: 10 s to 0.9 s; a real player with 5 leagues 0.3 s).
   tester01-03 sit in 800-4,800 pretend leagues, too many to award from scratch inside a phone's 8 seconds, so the online
   tests use tester23/24/20.
+- Test project: 011 applied, safety check passed; `test_online_achievements` 3 OK; `tests/run.py` 151 (one test of
+  mine too strict, fixed, re-run OK; 1 skip not mine). Browser flows on a test copy of `web/`: 32 of 34, only B11 on
+  both sizes (010's reports change, being fixed on nba-nhl); B16 now checks a stored, dated badge and the universal
+  group.
+- Live: `db.py live push` applied 011 only (001-008 already there), safety check passed. One award for everyone: 1
+  player, 1 badge (Citizen of the World, dated when they joined).
