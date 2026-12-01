@@ -536,7 +536,7 @@ class Run:
         mobile = json.dumps(t.vp["mobile"])
         for name, h, ready in (("market", "#/market", "a.row"), ("athlete", f"#/athlete/{self.x['ticker']}", "#trades .small, #trades .dim"),
                                ("portfolio", "#/portfolio", "#oo"), ("league", "#/league", "#view table"),
-                               ("report", "#/report", "#view .card"), ("rules", "#/rules", ".rules h2"),
+                               ("report", "#/report", "#view .card"), ("rules", "#/rules", ".rules h2"), ("me", "#/me", ".ach"),
                                ("leagues", "#/leagues", "#create")):
             t.hash(h)
             t.wait_for(ready)
@@ -546,6 +546,17 @@ class Run:
             check(not problems, f"{name}: {problems[:6]}")
             cover = t.eval("""(() => { const v = document.querySelector('#view').getBoundingClientRect(), h = document.querySelector('header').getBoundingClientRect(); return v.top < h.bottom - 1 && scrollY === 0; })()""")
             check(not cover, f"{name}: the header covers the top of the screen.")
+        # Light appearance, chosen on Profile: the same screen still lays out, then back to dark.
+        t.hash("#/me")
+        t.wait_for("#theme")
+        t.click('#theme [data-theme="light"]')
+        t.wait("document.documentElement.dataset.theme === 'light'", 5, "light appearance")
+        time.sleep(0.3)
+        problems = t.eval(LAYOUT % mobile)
+        self.shot("B16", "me-light")
+        check(not problems, f"me (light): {problems[:6]}")
+        t.click('#theme [data-theme="dark"]')
+        t.wait("document.documentElement.dataset.theme === 'dark'", 5, "dark appearance")
 
     def b17(self):
         t = self.tab
