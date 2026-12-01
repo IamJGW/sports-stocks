@@ -1,0 +1,326 @@
+{
+  "_note": "Team, division and conference indexes (INDEXES.md). Team codes are ESPN's, as in data/listed_*.csv. Codes become tickers (HOU.X, AFCE.X), so a division code never equals a team code (Atlantic is ATC, not ATL). Changing this file means a new migration: tests/test_indexes.py checks 012 matches it.",
+  "min_team_members": 4,
+  "sports": {
+    "NFL": {
+      "teams": {
+        "ARI": "Cardinals",
+        "ATL": "Falcons",
+        "BAL": "Ravens",
+        "BUF": "Bills",
+        "CAR": "Panthers",
+        "CHI": "Bears",
+        "CIN": "Bengals",
+        "CLE": "Browns",
+        "DAL": "Cowboys",
+        "DEN": "Broncos",
+        "DET": "Lions",
+        "GB": "Packers",
+        "HOU": "Texans",
+        "IND": "Colts",
+        "JAX": "Jaguars",
+        "KC": "Chiefs",
+        "LAC": "Chargers",
+        "LAR": "Rams",
+        "LV": "Raiders",
+        "MIA": "Dolphins",
+        "MIN": "Vikings",
+        "NE": "Patriots",
+        "NO": "Saints",
+        "NYG": "Giants",
+        "NYJ": "Jets",
+        "PHI": "Eagles",
+        "PIT": "Steelers",
+        "SEA": "Seahawks",
+        "SF": "49ers",
+        "TB": "Buccaneers",
+        "TEN": "Titans",
+        "WSH": "Commanders"
+      },
+      "conferences": {
+        "AFC": {
+          "AFCE": [
+            "AFC East",
+            [
+              "BUF",
+              "MIA",
+              "NE",
+              "NYJ"
+            ]
+          ],
+          "AFCN": [
+            "AFC North",
+            [
+              "BAL",
+              "CIN",
+              "CLE",
+              "PIT"
+            ]
+          ],
+          "AFCS": [
+            "AFC South",
+            [
+              "HOU",
+              "IND",
+              "JAX",
+              "TEN"
+            ]
+          ],
+          "AFCW": [
+            "AFC West",
+            [
+              "DEN",
+              "KC",
+              "LAC",
+              "LV"
+            ]
+          ]
+        },
+        "NFC": {
+          "NFCE": [
+            "NFC East",
+            [
+              "DAL",
+              "NYG",
+              "PHI",
+              "WSH"
+            ]
+          ],
+          "NFCN": [
+            "NFC North",
+            [
+              "CHI",
+              "DET",
+              "GB",
+              "MIN"
+            ]
+          ],
+          "NFCS": [
+            "NFC South",
+            [
+              "ATL",
+              "CAR",
+              "NO",
+              "TB"
+            ]
+          ],
+          "NFCW": [
+            "NFC West",
+            [
+              "ARI",
+              "LAR",
+              "SEA",
+              "SF"
+            ]
+          ]
+        }
+      },
+      "conference_names": {
+        "AFC": "AFC",
+        "NFC": "NFC"
+      }
+    },
+    "NBA": {
+      "teams": {
+        "ATL": "Hawks",
+        "BKN": "Nets",
+        "BOS": "Celtics",
+        "CHA": "Hornets",
+        "CHI": "Bulls",
+        "CLE": "Cavaliers",
+        "DAL": "Mavericks",
+        "DEN": "Nuggets",
+        "DET": "Pistons",
+        "GS": "Warriors",
+        "HOU": "Rockets",
+        "IND": "Pacers",
+        "LAC": "Clippers",
+        "LAL": "Lakers",
+        "MEM": "Grizzlies",
+        "MIA": "Heat",
+        "MIL": "Bucks",
+        "MIN": "Timberwolves",
+        "NO": "Pelicans",
+        "NY": "Knicks",
+        "OKC": "Thunder",
+        "ORL": "Magic",
+        "PHI": "76ers",
+        "PHX": "Suns",
+        "POR": "Trail Blazers",
+        "SA": "Spurs",
+        "SAC": "Kings",
+        "TOR": "Raptors",
+        "UTAH": "Jazz",
+        "WSH": "Wizards"
+      },
+      "conferences": {
+        "EAST": {
+          "ATC": [
+            "Atlantic",
+            [
+              "BKN",
+              "BOS",
+              "NY",
+              "PHI",
+              "TOR"
+            ]
+          ],
+          "CEN": [
+            "Central",
+            [
+              "CHI",
+              "CLE",
+              "DET",
+              "IND",
+              "MIL"
+            ]
+          ],
+          "SE": [
+            "Southeast",
+            [
+              "ATL",
+              "CHA",
+              "MIA",
+              "ORL",
+              "WSH"
+            ]
+          ]
+        },
+        "WEST": {
+          "NW": [
+            "Northwest",
+            [
+              "DEN",
+              "MIN",
+              "OKC",
+              "POR",
+              "UTAH"
+            ]
+          ],
+          "PAC": [
+            "Pacific",
+            [
+              "GS",
+              "LAC",
+              "LAL",
+              "PHX",
+              "SAC"
+            ]
+          ],
+          "SW": [
+            "Southwest",
+            [
+              "DAL",
+              "HOU",
+              "MEM",
+              "NO",
+              "SA"
+            ]
+          ]
+        }
+      },
+      "conference_names": {
+        "EAST": "Eastern Conference",
+        "WEST": "Western Conference"
+      }
+    },
+    "NHL": {
+      "teams": {
+        "ANA": "Ducks",
+        "BOS": "Bruins",
+        "BUF": "Sabres",
+        "CAR": "Hurricanes",
+        "CBJ": "Blue Jackets",
+        "CGY": "Flames",
+        "CHI": "Blackhawks",
+        "COL": "Avalanche",
+        "DAL": "Stars",
+        "DET": "Red Wings",
+        "EDM": "Oilers",
+        "FLA": "Panthers",
+        "LA": "Kings",
+        "MIN": "Wild",
+        "MTL": "Canadiens",
+        "NJ": "Devils",
+        "NSH": "Predators",
+        "NYI": "Islanders",
+        "NYR": "Rangers",
+        "OTT": "Senators",
+        "PHI": "Flyers",
+        "PIT": "Penguins",
+        "SEA": "Kraken",
+        "SJ": "Sharks",
+        "STL": "Blues",
+        "TB": "Lightning",
+        "TOR": "Maple Leafs",
+        "UTA": "Mammoth",
+        "VAN": "Canucks",
+        "VGK": "Golden Knights",
+        "WPG": "Jets",
+        "WSH": "Capitals"
+      },
+      "conferences": {
+        "EAST": {
+          "ATC": [
+            "Atlantic",
+            [
+              "BOS",
+              "BUF",
+              "DET",
+              "FLA",
+              "MTL",
+              "OTT",
+              "TB",
+              "TOR"
+            ]
+          ],
+          "MET": [
+            "Metropolitan",
+            [
+              "CAR",
+              "CBJ",
+              "NJ",
+              "NYI",
+              "NYR",
+              "PHI",
+              "PIT",
+              "WSH"
+            ]
+          ]
+        },
+        "WEST": {
+          "CEN": [
+            "Central",
+            [
+              "CHI",
+              "COL",
+              "DAL",
+              "MIN",
+              "NSH",
+              "STL",
+              "UTA",
+              "WPG"
+            ]
+          ],
+          "PAC": [
+            "Pacific",
+            [
+              "ANA",
+              "CGY",
+              "EDM",
+              "LA",
+              "SEA",
+              "SJ",
+              "VAN",
+              "VGK"
+            ]
+          ]
+        }
+      },
+      "conference_names": {
+        "EAST": "Eastern Conference",
+        "WEST": "Western Conference"
+      }
+    }
+  }
+}

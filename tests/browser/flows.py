@@ -120,7 +120,7 @@ class Run:
 
     def tradable(self, count):
         """Athletes whose market maker is in right now, whichever day this runs."""
-        rows = self.db.select("athletes", season_id=f"eq.{SEASON}", order="fair_value.desc")
+        rows = self.db.select("athletes", season_id=f"eq.{SEASON}", index_group="is.null", order="fair_value.desc")
         out = []
         for a in rows[10:]:
             book = self.b.rpc("order_book", p_market=self.league, p_athlete=a["id"])
@@ -585,8 +585,54 @@ class Run:
         t.goto(self.base)
         t.wait("typeof user !== 'undefined' && user", 10, "the page to start")
 
+    def b18(self):
+        """Index units (INDEXES.md): the Indexes list, an index's page with what a unit holds, and a buy of units
+        that makes one holding and no athlete trades. If NFL games are on, the page must say the index is closed."""
+        t = self.tab
+        t.hash("#/market")
+        t.wait_for('#kind [data-k="indexes"]')
+        t.click('#kind [data-k="indexes"]')
+        t.wait_for('a.row[href$=".X"]')
+        listed = self.b.rpc("index_list", p_market=self.league)
+        nfl = [x for x in listed if x["sport"] == "NFL" and x["kind"] == "team"]
+        check(nfl, "index_list has no NFL team index.")
+        x = max(nfl, key=lambda r: r["members"])
+        line = t.text(f'a.row[href="#/athlete/{x["ticker"]}"]')
+        check(line and f'{x["name"]} index' in line and dollars(round(x["nav"] * 100)) in line,
+              f"The Indexes list doesn't show {x['ticker']} at its NAV: {line!r}")
+        self.shot("B18", "list")
+        self.open_athlete(x["ticker"])
+        t.wait_text(".hero", "index")
+        t.wait("document.querySelectorAll('#ol table tr').length > 1", 15, "the members table")
+        check(t.eval("document.querySelectorAll('#ol table tr').length") - 1 == x["members"],
+              f"The members table doesn't list {x['members']} members.")
+        if x["closed"]:
+            check("closed while NFL games are on" in t.text("#mm"), "A closed index doesn't say why.")
+            self.shot("B18", "closed")
+            return
+        before = len(self.db.select("trades", market_id=f"eq.{self.league}"))
+        t.fill("#n", "2")
+        t.wait_text("#pv", "Would cost")
+        cost = cents_in(t.text("#pv"))
+        check("per unit" in t.text("#pv"), "The preview doesn't price a unit.")
+        self.shot("B18", "preview")
+        t.wait("!document.querySelector('#go').disabled", 5, "the Buy button")
+        t.click("#go")
+        t.wait_text("#out .msg.ok", f"Bought 2 of 2 {x['ticker']}")
+        new = self.db.select("trades", market_id=f"eq.{self.league}", order="id")[before:]
+        mine = [r for r in new if r["buyer_id"] == self.me_id]
+        check([(r["athlete_id"], r["shares"], r["cents"]) for r in mine] == [(x["athlete_id"], 2, cost)],
+              f"Buying 2 units made these trades instead of one unit trade for {cost} cents: {mine}")
+        self.shot("B18", "bought")
+        t.hash("#/portfolio")
+        t.wait_text("#view", f"{x['name']} index")
+        check(" units" in t.text("#view"), "The portfolio doesn't show units.")
+        self.shot("B18", "portfolio")
 
-ORDER = ["B01", "B03", "B02", "B17", "B04", "B06", "B07", "B08", "B05", "B09", "B10", "B11", "B12", "B13", "B14", "B16", "B15"]
+
+# B18 (index units) before B14, which spends nearly all the cash.
+ORDER = ["B01", "B03", "B02", "B17", "B04", "B06", "B07", "B08", "B05", "B09", "B10", "B11", "B12", "B13", "B18", "B14", "B16",
+         "B15"]
 SETUP = {"B01", "B02", "B03", "B04"}
 
 

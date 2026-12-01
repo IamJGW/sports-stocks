@@ -271,7 +271,7 @@ class RobotSurvivesOddRosters(unittest.TestCase):
             return replies.get(url.rsplit("/", 1)[-1], {"season": "2026", "athletes": "none"})
         p, said = OddProject(), []
         with mock.patch.object(E, "_get", fake_get), \
-                mock.patch.object(robot, "mirror", lambda project, season: (c, set())), \
+                mock.patch.object(robot, "mirror_with_indexes", lambda project, season: (c, set(), None)), \
                 mock.patch.object(robot, "push_schedule", lambda *a: 0), \
                 mock.patch.object(N, "sync_schedule", lambda *a, **k: None), \
                 mock.patch.object(N, "days_to_process", lambda *a: []):
@@ -294,7 +294,7 @@ class AchievementsNeverStopARun(unittest.TestCase):
                     raise OnlineError("404: function not found")
                 return super().rpc(name, **args)
         p, said = Refuses(), []
-        with mock.patch.object(robot, "mirror", lambda project, season: (new_market(), set())), \
+        with mock.patch.object(robot, "mirror_with_indexes", lambda project, season: (new_market(), set(), None)), \
                 mock.patch.object(robot, "push_schedule", lambda *a: 0), \
                 mock.patch.object(N, "sync_schedule", lambda *a, **k: None), \
                 mock.patch.object(N, "days_to_process", lambda *a: []):
@@ -321,20 +321,16 @@ class AchievementsNeverStopARun(unittest.TestCase):
 class SameRuleOnlineAndOffline(unittest.TestCase):
     def test_database_market_maker_rule_reads_the_same_team_column(self):
         """private.mm_out and ledger.current_team_game both key off athletes.team, kickoff passed, not processed,
-        not postponed or canceled. If either changes, sync_teams may no longer close the market maker online."""
+        not postponed or canceled. If either changes, sync_teams may no longer close the market maker online.
+        012 (index units) redefines it to close an index for any game of its sport; athletes keep the same rule."""
         folder = os.path.join(ROOT, "db", "migrations")
-        text = {}
-        for f in sorted(os.listdir(folder)):
-            with open(os.path.join(folder, f)) as fh:
-                text[f] = fh.read()
-        sql = text["004_trading.sql"]
-        body = re.search(r"create function private\.mm_out\(.*?\$\$(.*?)\$\$", sql, re.S).group(1)
-        flat = " ".join(body.split())
-        for part in ("x.team in (g.home, g.away)", "g.kickoff <= t", "g.processed_at is null",
-                     "g.status not in ('STATUS_POSTPONED', 'STATUS_CANCELED')"):
+        sql = "".join(open(os.path.join(folder, f)).read() for f in sorted(os.listdir(folder)) if f.endswith(".sql"))
+        bodies = re.findall(r"create (?:or replace )?function private\.mm_out\(.*?\$\$(.*?)\$\$", sql, re.S)
+        flat = " ".join(bodies[-1].split())
+        for part in ("x.index_group is not null or x.team in (g.home, g.away)", "g.kickoff <= t",
+                     "g.processed_at is null", "g.status not in ('STATUS_POSTPONED', 'STATUS_CANCELED')"):
             self.assertIn(part, flat)
-        later = "".join(t for f, t in text.items() if f[:3] > "004")
-        self.assertNotRegex(later, r"function private\.mm_out\(", "a later migration redefines mm_out")
+        self.assertEqual(len(bodies), 2, "mm_out is made in 004 and changed only by 012")
 
 
 if __name__ == "__main__":

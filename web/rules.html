@@ -41,7 +41,7 @@ th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 <p class="sub">Every number on this page comes from the game's current settings.</p>
 <nav>
   <a href="#idea">The idea</a><a href="#trading">Buying and selling</a><a href="#dividends">Dividends</a>
-  <a href="#prices">Why prices move</a><a href="#winning">Net worth</a><a href="#universal">Universal market</a><a href="#day">A day in the game</a>
+  <a href="#prices">Why prices move</a><a href="#winning">Net worth</a><a href="#universal">Universal market</a><a href="#indexes">Indexes</a><a href="#day">A day in the game</a>
 </nav>
 
 <section id="idea">
@@ -186,6 +186,28 @@ three differences: you start with <b>$10,000</b> instead of $100,000, there's no
 Starting small means you hold only a few athletes at first and build up from dividends and good trades.</p>
 </section>
 
+<section id="indexes">
+<h2>Indexes</h2>
+<p>An index follows a whole team, division or conference: the Texans (<b>HOU.X</b>), the AFC South (<b>AFCS.X</b>),
+the AFC (<b>AFC.X</b>), and the same for the NBA and NHL. You buy <b>units</b> of it, like a share of a fund. A unit
+is one line in your portfolio with one price. You don't get the athletes themselves.</p>
+<ul>
+  <li><b>What a unit is worth:</b> a unit holds the same dollar amount of every listed athlete in the group. Its value
+  (NAV) is what those shares are worth at fair value. It started at <b>$100</b>.</li>
+  <li><b>Equal weight, reset each morning:</b> at every overnight update the unit is rebalanced so each member counts
+  the same again. That never changes the NAV. An athlete who changes teams moves index at that update.</li>
+  <li><b>Dividends:</b> when members play, the unit pays its share of their dividends: for each game, its shares of each
+  member times what he paid a share. Whoever holds units at that game's kickoff is paid, the same rule as athletes.</li>
+  <li><b>Buying and selling:</b> from the market maker or other players, like an athlete, with the same 4% between buy
+  and sell. Every $5,000 per member that players hold pushes a unit's price up 1%. Buying units never moves an
+  athlete's price.</li>
+  <li><b>Closed during games:</b> every index of a sport closes at the first kickoff of any game in that sport and opens
+  again after the overnight update. A unit's price can never lag a final score. A limit order placed while it's closed
+  waits and can fill after the update, at the new NAV.</li>
+</ul>
+<p>A team needs at least 4 listed athletes to have its own index. Your units count toward net worth at NAV.</p>
+</section>
+
 <section id="nextweek">
 <h2>Next 7 days on an athlete's page</h2>
 <p>Each athlete's page shows his games in the next 7 days, the <b>projected dividend</b> a share, and what his fair value
@@ -197,7 +219,8 @@ nudge it a little. A week with no game pays nothing.</p>
 <section id="day">
 <h2>A day in the game</h2>
 <ul>
-  <li><b>During the day:</b> trade whenever you like, except athletes whose game has started.</li>
+  <li><b>During the day:</b> trade whenever you like, except athletes whose game has started and the indexes of a
+  sport while any of its games is on.</li>
   <li><b>Overnight:</b> the game reads the box scores, checks that they add up, pays dividends, updates every fair
   value, and writes the <b>market report</b>: biggest dividends, biggest price moves, and how your portfolio did.
   If a box score looks wrong, nothing is paid until it's fixed.</li>

@@ -14,6 +14,7 @@ the status row the banner reads. Returns 0 when all is well, 1 when it stopped (
 import json
 from datetime import timedelta
 
+from . import indexes as I
 from . import ledger as L
 from . import nightly as N
 from .online import OnlineError
@@ -35,7 +36,16 @@ def _num(text):
 def mirror(project, season):
     """The season's shared rows in an in-memory save (Milestone 1 tables, ESPN ids), and the games set aside.
     Read through robot_season, which sends every number exactly."""
+    conn, set_aside, _ = mirror_with_indexes(project, season)
+    return conn, set_aside
+
+
+def mirror_with_indexes(project, season):
+    """mirror(), plus the season's index units (engine/indexes.from_season; None before migration 012). Indexes not
+    yet listed are listed first (robot_list_indexes), so a new season or a team that reached 4 athletes gets one."""
     d = project.rpc("robot_season", p_season=season)
+    if "indexes" in d and d["season"] and project.rpc("robot_list_indexes", p_season=season):
+        d = project.rpc("robot_season", p_season=season)
     s = d["season"]
     if not s:
         raise Stopped(f"No season {season} in the database.")
@@ -64,7 +74,7 @@ def mirror(project, season):
         conn.execute("INSERT INTO stat_lines VALUES (?,?,?,?,?)",
                      (r["game_id"], r["athlete_id"], r["team"], json.dumps(r["stats"]), float(r["points"])))
     conn.execute("COMMIT")
-    return conn, set_aside
+    return conn, set_aside, I.from_season(d)
 
 
 def push_schedule(project, season, conn):
@@ -75,8 +85,11 @@ def push_schedule(project, season, conn):
     return project.rpc("robot_sync_games", p_season=season, p_games=games)
 
 
-def day_rows(project, season, conn, day, parsed, report):
-    """What robot_day needs for a day the in-memory save has just processed."""
+def day_rows(project, season, conn, day, parsed, report, indexes=None):
+    """What robot_day needs for a day the in-memory save has just processed. With indexes (the season's index units,
+    as mirror_with_indexes reads them), also each index's update (engine/indexes.day_rows): its NAV, unit
+    dividends and new weights, for robot_index_day; the indexes' new state is under the key '_indexes', which the
+    caller takes out before sending."""
     pre = season + ":"
     ids = [g["id"] for g, _ in parsed]
     marks = ",".join("?" * len(ids))
@@ -100,7 +113,7 @@ def day_rows(project, season, conn, day, parsed, report):
                               "cents": N.dividend_cents(h["shares"], p["points"], rate, p["boost"])})
     weeks = sorted({c["week"] for c in report["group_checks"]})
     shared = {k: v for k, v in report.items() if k not in ("players", "busiest")}
-    return {
+    rows = {
         "games": [pre + i for i in ids],
         "stat_lines": [{**s, "game_id": pre + s["game_id"], "athlete_id": pre + s["athlete_id"],
                         "stats": json.loads(s["stats"])}
@@ -116,6 +129,14 @@ def day_rows(project, season, conn, day, parsed, report):
                         for f in q("SELECT athlete_id, fair_value FROM fair_values WHERE day = ?", day)],
         "report": shared,
     }
+    if indexes is not None:
+        extra, state, lines = I.day_rows(indexes, conn, season, ids, holders, kick)
+        for k in ("payouts", "dividends", "athletes", "fair_values"):
+            rows[k] += extra[k]
+        rows["index_weights"] = extra["index_weights"]
+        rows["report"] = {**shared, "indexes": lines}
+        rows["_indexes"] = state
+    return rows
 
 
 def read_back(project, rows):
@@ -178,7 +199,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
     today = L.eastern_day(now)
     stopped_on = reason = None
     try:
-        conn, set_aside = mirror(project, season)
+        conn, set_aside, indexes = mirror_with_indexes(project, season)
         N.sync_schedule(conn, feed, weeks=weeks_to_read(conn, feed, weeks, today), offline=offline)
         changed = push_schedule(project, season, conn)
         if changed:
@@ -197,16 +218,23 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
                 log(f"{day}: only set-aside games left, still waiting on a good box score.")
                 continue
             report = N.process_day(conn, day, parsed, now)
-            rows = day_rows(project, season, conn, day, parsed, report)
+            rows = day_rows(project, season, conn, day, parsed, report, indexes)
+            state = rows.pop("_indexes", None)
             try:
-                got = project.rpc("robot_day", p_season=season, p_day=day, p=rows)
+                got = project.rpc("robot_day" if indexes is None else "robot_index_day", p_season=season, p_day=day,
+                                  p=rows)
             except OnlineError as e:
                 stopped_on, reason = day, f"The database refused {day}'s update: {e}"
                 log(f"Stopped at {day}; nothing paid for it:\n{reason}")
                 break
             if got.get("skipped"):
+                # Another run did this day, so the indexes moved on there too: read them again.
                 log(f"{day}: already in (another run did it).")
+                if indexes is not None:
+                    indexes = mirror_with_indexes(project, season)[2]
                 continue
+            if indexes is not None:
+                indexes = state
             problems = read_back(project, rows)
             if problems:
                 raise Stopped(f"{day} is in, but reading it back found: " + "; ".join(problems))

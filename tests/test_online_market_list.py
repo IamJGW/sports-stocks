@@ -127,7 +127,10 @@ class MarketList(unittest.TestCase):
         t0 = time.time()
         rows = self.p1.rpc("market_list", p_market=m)
         took = time.time() - t0
-        self.assertEqual(len(rows), 120)
+        # 120 athletes, plus the season's index rows (012: one per team, division and conference index).
+        ixs = {a["id"] for a in self.robot.select("athletes", season_id="eq.nfl-2026", index_group="not.is.null")}
+        self.assertEqual(len([r for r in rows if r["athlete_id"] not in ixs]), 120)
+        self.assertEqual(len(rows), 120 + len(ixs))
         self.assertLess(took, 2.0)
 
 

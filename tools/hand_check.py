@@ -203,15 +203,21 @@ def online_save(project, season, market, member):
     espn = lambda online_id: online_id.split(":", 1)[1]  # noqa: E731
     conn.execute("BEGIN")
     for p in project.select("payouts", game_id=f"like.{season}:*"):
+        if espn(p["athlete_id"]).startswith("ix-"):   # index units: tools/index_check.py checks those
+            continue
         conn.execute("INSERT INTO payouts VALUES (?,?,?,?,?,?,?)",
                      (espn(p["game_id"]), espn(p["athlete_id"]), p["points"], p["boost"], p["per_share"],
                       L.utc_text(L.parse_utc(p["record_time"][:19])), L.utc_text(L.parse_utc(p["paid_at"][:19]))))
     for d in project.select("dividends", market_id=f"eq.{market}", member_id=f"eq.{member}"):
+        if espn(d["athlete_id"]).startswith("ix-"):
+            continue
         conn.execute("INSERT INTO dividends VALUES (?,?,?,?,?)",
                      (espn(d["game_id"]), espn(d["athlete_id"]), api.PLAYER, d["shares"], d["cents"]))
     rows = project.select("trades", market_id=f"eq.{market}", order="at",
                           **{"or": f"(buyer_id.eq.{member},seller_id.eq.{member})"})
     for t in rows:
+        if espn(t["athlete_id"]).startswith("ix-"):
+            continue
         sign = 1 if t["buyer_id"] == member else -1
         conn.execute("INSERT INTO trades (at, player, athlete_id, shares, cents, fair_value, market_held_before) "
                      "VALUES (?,?,?,?,?,0,0)", (L.utc_text(L.parse_utc(t["at"][:19])), api.PLAYER, espn(t["athlete_id"]),

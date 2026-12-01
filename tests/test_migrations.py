@@ -29,9 +29,8 @@ class Migrations(unittest.TestCase):
     def test_files_are_numbered_in_order(self):
         names = sorted(f for f in os.listdir(MIGRATIONS) if f.endswith(".sql"))
         numbers = [int(n[:3]) for n in names]
-        # 009_indexes.sql (branch indexes) and 010_seasons_per_league.sql (branch nba-nhl) land on live after 011, so
-        # until those branches are merged this one may skip their numbers.
-        held_elsewhere = {9, 10} - set(numbers)
+        # 009 was the basket-buy indexes, which never shipped: index units are 012. 010 (NBA and NHL) landed after 011.
+        held_elsewhere = {9} - set(numbers)
         self.assertEqual(numbers, [n for n in range(1, len(names) + len(held_elsewhere) + 1) if n not in held_elsewhere])
 
     def test_achievements_are_read_only_for_phones(self):

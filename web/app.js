@@ -30,12 +30,20 @@ const offered = () => (SS.seasons && SS.seasons.length ? SS.seasons : [SS.season
 async function loadAthletes() {
   const ids = leagueSeasons(), key = ids.join(",");
   if (!athletes || athletesFor !== key) {
-    const rows = await q(sb.from("athletes").select("id,season_id,ticker,name,team,pos,fair_value").in("season_id", ids).order("name"));
+    const rows = await q(sb.from("athletes").select("id,season_id,ticker,name,team,pos,fair_value,index_group").in("season_id", ids).order("name"));
     athletes = rows.map(a => ({ ...a, sport: sportOf(a.season_id) })); athletesFor = key;
   }
   return athletes;
 }
 const byTicker = async t => (await loadAthletes()).find(a => a.ticker === t);
+// Index units (INDEXES.md): an index is a row like an athlete's (ticker HOU.X), held as units priced at its NAV.
+const isIndex = a => !!(a && a.index_group);
+const label = a => isIndex(a) ? `${a.name} index` : a.name;
+const KIND = { team: "Team", division: "Division", conference: "Conference" };
+const unitWord = (a, n) => isIndex(a) ? (n === 1 ? "unit" : "units") : (n === 1 ? "share" : "shares");
+// The database says the market maker is out "while <name> plays"; for an index, say why in plain words.
+const plain = (a, e) => isIndex(a) && /market maker is out/.test(e.message)
+  ? { message: `${a.ticker} is closed while ${a.sport} games are on. It opens again after the overnight update; a limit order can wait for it.` } : e;
 
 async function loadLeague() {
   const mine = await q(sb.from("markets").select("*").order("created_at"));
@@ -151,18 +159,22 @@ async function market() {
   const quoted = a => { const r = quote[a.id]; return r ? `<span class="sub">Bid <b>${price(r.best_bid_cents)}</b> · Offer <b>${price(r.best_ask_cents)}</b> · Last <b>${price(r.last_cents)}</b>${r.mm_out ? " · market maker out" : ""}</span>` : ""; };
   // Sport chips appear only when the league trades more than one sport; each sport has its own position chips.
   const sports = SPORTS.filter(s => list.some(a => a.sport === s));
-  const st = market.state ||= { sport: "All", pos: "All", q: "" };
+  const st = market.state ||= { sport: "All", pos: "All", q: "", kind: "athletes" };
+  const people = list.filter(a => !isIndex(a));
   if (sports.length === 1) st.sport = sports[0];   // a one-sport league: no sport chips, its positions straight away
   else if (st.sport !== "All" && !sports.includes(st.sport)) { st.sport = "All"; st.pos = "All"; }
   const chips = (id, opts, on, key) => `<div class="bar" id="${id}">${opts.map(([v, label]) =>
     `<button class="chip ${v === on ? "on" : ""}" data-${key}="${v}">${label}</button>`).join("")}</div>`;
-  const count = s => list.filter(a => a.sport === s).length;
+  const count = s => people.filter(a => a.sport === s).length;
+  const hasIndexes = list.some(isIndex);
   view.innerHTML = `
+    ${hasIndexes ? chips("kind", [["athletes", "Athletes"], ["indexes", "Indexes"]], st.kind, "k") : ""}
     <div class="bar"><input type="search" id="q" placeholder="Search name, team or ticker" value="${esc(st.q)}"></div>
     ${sports.length > 1 ? chips("sport", [["All", "All sports"], ...sports.map(s => [s, `${s} <span class="dim">${count(s)}</span>`])], st.sport, "s") : ""}
     <div id="posbar"></div>
     <div id="list"></div>`;
   const drawPos = () => {
+    if (st.kind === "indexes") { $("#posbar").innerHTML = ""; return; }
     const pos = st.sport === "All" ? [] : POSITIONS[st.sport];
     if (!pos.includes(st.pos) && st.pos !== "Mine") st.pos = "All";
     $("#posbar").innerHTML = chips("pos", [["All", "All"], ...pos.map(p => [p, POS_LABEL[st.sport][p] || p]), ["Mine", "Mine"]], st.pos, "p");
@@ -170,7 +182,8 @@ async function market() {
   };
   const draw = () => {
     const s = st.q.toLowerCase();
-    const shown = list.filter(a => (st.sport === "All" || a.sport === st.sport) &&
+    if (st.kind === "indexes") return drawIndexes(s).catch(e => { $("#list").innerHTML = fail(e); });
+    const shown = people.filter(a => (st.sport === "All" || a.sport === st.sport) &&
       (st.pos === "All" || (st.pos === "Mine" ? mine[a.id] : a.pos === st.pos)) &&
       (!s || (a.name + " " + a.team + " " + a.ticker).toLowerCase().includes(s))).sort((a, b) => b.fair_value - a.fair_value);
     $("#list").innerHTML = (shown.length ? `<p class="dim small count">${shown.length} athlete${shown.length === 1 ? "" : "s"}</p>` : "") +
@@ -180,7 +193,23 @@ async function market() {
         <span class="meta">${sports.length > 1 ? a.sport + " · " : ""}${a.ticker} · ${a.team} · ${a.pos}${mine[a.id] ? ` <span class="pill hold">You hold ${mine[a.id]}</span>` : ""}</span>
         <span class="pxl">fair value</span>${quoted(a)}</a>`).join("") + `</div>` : `<p class="dim">No athletes match.</p>`);
   };
+  let ix = null;   // index_list, read once the Indexes view is opened
+  const drawIndexes = async s => {
+    if (!ix) { $("#list").innerHTML = `<p class="dim small">Loading…</p>`; ix = await rpc("index_list", { p_market: league.id }); if (my !== token) return; }
+    const shown = ix.filter(x => (st.sport === "All" || x.sport === st.sport) && (!s || (x.name + " " + x.ticker).toLowerCase().includes(s)));
+    const row = x => { const a = list.find(y => y.id === x.athlete_id) || {}; const r = quote[x.athlete_id];
+      const ch = x.prev_nav ? x.nav / x.prev_nav - 1 : 0;
+      return `<a class="row" href="#/athlete/${x.ticker}">${av(x.name, x.ticker)}<span class="t">${esc(x.name)} index</span>
+        <span class="num px">${money(x.nav)}</span>
+        <span class="meta">${sports.length > 1 ? x.sport + " · " : ""}${x.ticker} · ${x.members} member${x.members === 1 ? "" : "s"}${x.prev_nav ? ` · <span class="${cls(ch)}">${pct(ch)}</span>` : ""}${mine[x.athlete_id] ? ` <span class="pill hold">You hold ${mine[x.athlete_id]}</span>` : ""}${x.closed ? ` <span class="pill">closed: ${x.sport} games on</span>` : ""}</span>
+        <span class="pxl">a unit (NAV)</span>${r && a.id ? quoted(a) : ""}</a>`; };
+    const part = (kind, title) => { const xs = shown.filter(x => x.kind === kind); return xs.length ? `<h2>${title}</h2><div class="card" style="padding:4px 14px">${xs.map(row).join("")}</div>` : ""; };
+    $("#list").innerHTML = (shown.length ? `<p class="dim small count">A unit holds the same dollar amount of every listed athlete in the group, reset each morning. It pays their dividends and trades only between games. ${help("indexes")}</p>` : `<p class="dim">No indexes match.</p>`) +
+      part("conference", "Conferences") + part("division", "Divisions") + part("team", "Teams");
+  };
   $("#q").oninput = e => { st.q = e.target.value; draw(); };
+  if ($("#kind")) $("#kind").onclick = e => { const b = e.target.closest("[data-k]"); if (!b) return; st.kind = b.dataset.k;
+    [...$("#kind").children].forEach(x => x.classList.toggle("on", x.dataset.k === st.kind)); drawPos(); draw(); };
   if ($("#sport")) $("#sport").onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; st.sport = b.dataset.s;
     if (st.pos !== "Mine") st.pos = "All";
     [...$("#sport").children].forEach(x => x.classList.toggle("on", x.dataset.s === st.sport)); drawPos(); draw(); };
@@ -275,7 +304,8 @@ function dividendChart(el, readout, games) {
   const svg = el.firstElementChild, bars = [...svg.querySelectorAll(".b")];
   const show = i => { const g = games[i];
     bars.forEach((b, j) => b.style.opacity = j === i ? 1 : 0.45);
-    readout.innerHTML = `Wk ${g.week} ${esc(g.opp)} (${day(g.day)}): <b>${money(g.per_share, 3)}</b> a share from ${g.points.toFixed(2)} pts`; };
+    readout.innerHTML = g.unit ? `Wk ${g.week} ${esc(g.opp)} (${day(g.day)}): <b>${money(g.per_share, 3)}</b> a unit` :
+      `Wk ${g.week} ${esc(g.opp)} (${day(g.day)}): <b>${money(g.per_share, 3)}</b> a share from ${g.points.toFixed(2)} pts`; };
   bindHover(svg, games.map((_, i) => cx(i)), show); show(n - 1);
 }
 
@@ -292,7 +322,7 @@ async function loadHistory(a, my) {
   const gBy = Object.fromEntries(gs.map(g => [g.id, g])), myBy = Object.fromEntries(mine.map(d => [d.game_id, d]));
   const games = pays.map(p => { const g = gBy[p.game_id] || {};
     const opp = g.home === a.team ? "vs " + g.away : g.away === a.team ? "@ " + g.home : `${g.away || "?"} @ ${g.home || "?"}`;
-    return { ...p, week: g.week ?? "?", day: g.day || p.record_time.slice(0, 10), opp, my: myBy[p.game_id] }; })
+    return { ...p, week: g.week ?? "?", day: g.day || p.record_time.slice(0, 10), opp, my: myBy[p.game_id], unit: isIndex(a) }; })
     .sort((x, y) => (x.day < y.day ? -1 : x.day > y.day ? 1 : 0));
 
   // Price
@@ -309,7 +339,7 @@ async function loadHistory(a, my) {
         ${wk && wk !== last ? `<span>Last 7 days</span><span class="num ${cls(last.fair_value - wk.fair_value)}">${pct(last.fair_value / wk.fair_value - 1)}</span>` : ""}
         ${vals.length ? `<span>Range</span><span class="num">${money(Math.min(...vals.map(v => v.fair_value)))} to ${money(Math.max(...vals.map(v => v.fair_value)))}</span>` : ""}
         <span>Trades in this league</span><span class="num">${trades.length}${trades.length === 300 ? "+" : ""}${lastTrade ? ` · last ${cents(lastTrade.cents / lastTrade.shares)}` : ""}</span></div>
-      <div class="dim small" style="margin-top:8px">${help("prices")}Line: fair value each day &nbsp; <span style="color:var(--accent)">●</span> a trade in this league (price per share)</div>`;
+      <div class="dim small" style="margin-top:8px">${isIndex(a) ? help("indexes") + "Line: a unit's value (NAV) after each update" : help("prices") + "Line: fair value each day"} &nbsp; <span style="color:var(--accent)">●</span> a trade in this league (price per ${isIndex(a) ? "unit" : "share"})</div>`;
     const asc = trades.slice().reverse();
     fit($("#phc"), () => priceChart($("#phc"), $("#phr"), vals, asc));
   }
@@ -320,15 +350,15 @@ async function loadHistory(a, my) {
   const tot = games.reduce((s, g) => s + g.per_share, 0), recent = games.slice(-3), best = games.reduce((b, g) => g.per_share > b.per_share ? g : b);
   const myTot = mine.reduce((s, d) => s + d.cents, 0);
   dv.innerHTML = `<div class="kv small">
-      <span>Paid per share this season</span><span class="num"><b>${money(tot, 3)}</b> over ${games.length} game${games.length > 1 ? "s" : ""}</span>
+      <span>Paid per ${isIndex(a) ? "unit" : "share"} this season</span><span class="num"><b>${money(tot, 3)}</b> over ${games.length} game${games.length > 1 ? "s" : ""}</span>
       <span>Average a game</span><span class="num">${money(tot / games.length, 3)}${games.length > 3 ? ` · last 3: ${money(recent.reduce((s, g) => s + g.per_share, 0) / 3, 3)}` : ""}</span>
       <span>Best game</span><span class="num">${money(best.per_share, 3)} (wk ${best.week} ${esc(best.opp)})</span>
       ${first ? `<span>Paid back of the ${day(first.day)} price</span><span class="num">${pct(tot / first.fair_value).replace("+", "")}</span>` : ""}
       ${myTot ? `<span>You've been paid here</span><span class="num up">${cents(myTot)}</span>` : ""}</div>
     <div id="dhc" style="margin-top:8px"></div><div id="dhr" class="small" style="min-height:20px"></div>
     <details style="margin-top:6px"><summary class="small dim">Every game</summary>
-      <table><tr><th>Wk</th><th>Opp</th><th class="num">Pts</th><th class="num">Per share</th><th class="num">You got</th></tr>
-      ${games.slice().reverse().map(g => `<tr><td>${g.week}</td><td>${esc(g.opp)}</td><td class="num">${g.points.toFixed(2)}</td><td class="num">${money(g.per_share, 3)}</td>
+      <table><tr><th>Wk</th><th>Game</th>${isIndex(a) ? "" : `<th class="num">Pts</th>`}<th class="num">Per ${isIndex(a) ? "unit" : "share"}</th><th class="num">You got</th></tr>
+      ${games.slice().reverse().map(g => `<tr><td>${g.week}</td><td>${esc(g.opp)}</td>${isIndex(a) ? "" : `<td class="num">${g.points.toFixed(2)}</td>`}<td class="num">${money(g.per_share, 3)}</td>
         <td class="num">${g.my ? `${cents(g.my.cents)} <span class="dim small">(${g.my.shares})</span>` : "–"}</td></tr>`).join("")}</table></details>`;
   fit($("#dhc"), () => dividendChart($("#dhc"), $("#dhr"), games));
 }
@@ -375,27 +405,48 @@ async function loadOutlook(a, my) {
     <div class="dim small" style="margin-top:6px">Fair value after the game${m > 1 ? "s" : ""}, if nothing else changes. Buying and selling move the market maker's price around it. ${help("prices")}</div>`;
 }
 
+// ---- What one unit of an index holds now: each member's shares per unit and their value (equal at the last update)
+async function loadMembers(a, my) {
+  const last = (await q(sb.from("index_updates").select("seq,day,members").eq("index_id", a.id).order("seq", { ascending: false }).limit(1)))[0];
+  const ws = last ? await q(sb.from("index_weights").select("athlete_id,shares_per_unit").eq("index_id", a.id).eq("seq", last.seq)) : [];
+  const list = await loadAthletes(); if (my !== token) return;
+  const by = Object.fromEntries(list.map(x => [x.id, x]));
+  const rows = ws.map(w => ({ ...w, a: by[w.athlete_id] || { name: w.athlete_id, ticker: "?", team: "", fair_value: 0 } }))
+    .map(r => ({ ...r, value: r.shares_per_unit * r.a.fair_value })).sort((x, y) => y.value - x.value);
+  const total = rows.reduce((t, r) => t + r.value, 0) || a.fair_value;
+  $("#ol").innerHTML = rows.length ? `<table><tr><th>Athlete</th><th class="num">Shares a unit</th><th class="num">Value</th><th class="num">Weight</th></tr>
+    ${rows.map(r => `<tr><td><div class="who">${av(r.a.name, r.a.team, "sm")}<div><a href="#/athlete/${r.a.ticker}">${esc(r.a.name)}</a><div class="dim small">${r.a.ticker} · ${esc(r.a.team)}</div></div></div></td>
+      <td class="num">${r.shares_per_unit.toFixed(4)}</td><td class="num">${money(r.value)}</td><td class="num dim">${(r.value / total * 100).toFixed(1)}%</td></tr>`).join("")}</table>
+    <div class="dim small" style="margin-top:6px">${rows.length} member${rows.length === 1 ? "" : "s"}${last.day ? `, set by the ${day(last.day)} update` : ", set when the index was listed"}. Weights drift with fair values during the day and reset to equal at each update; athletes who change teams move index then.</div>`
+    : `<span class="dim small">No members right now: the unit keeps its last value until athletes join.</span>`;
+}
+
 // ---- Athlete: book, order box, history, my open orders, recent trades
 async function athlete(ticker) {
   const my = ++token;
   await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
   const a = await byTicker(ticker); if (!a) { view.innerHTML = `<a class="back" href="#/market">‹ Market</a><div class="msg">No such athlete.</div>`; return; }
   let side = "buy", kind = "market", seq = 0, preview = null;
+  const ix = isIndex(a), u = ix ? "unit" : "share";
+  if (ix && market.state) market.state.kind = "indexes";   // back to the Market lands on the Indexes list
   view.innerHTML = `
     <a class="back" href="#/market">‹ Market</a>
-    <div class="hero"><div class="top">${av(a.name, a.team, "lg")}<div><div class="tick">${a.ticker} · ${a.team} · ${a.pos}</div><h1>${esc(a.name)}</h1></div></div>
-      <div class="big">${money(a.fair_value)}</div><div class="chg"><span class="label">Fair value</span><span id="hchg"></span></div></div>
+    <div class="hero"><div class="top">${av(a.name, ix ? a.ticker : a.team, "lg")}<div><div class="tick">${ix ? `${a.ticker} · ${a.sport} · ${KIND[a.pos] || ""} index` : `${a.ticker} · ${a.team} · ${a.pos}`}</div><h1>${esc(label(a))}</h1></div></div>
+      <div class="big">${money(a.fair_value)}</div><div class="chg"><span class="label">${ix ? "A unit's value (NAV)" : "Fair value"}</span><span id="hchg"></span></div></div>
+    ${ix ? `<div class="card small" id="ixnote">One unit holds the same dollar amount of every listed ${esc(a.name)} athlete, reset to equal each morning.
+      It pays their dividends to whoever holds units at each game's kickoff. Units trade only between games: every ${a.sport} index closes at the first
+      kickoff of the day and opens again after the overnight update. ${help("indexes")}</div>` : ""}
     <div class="card" id="ph"><span class="dim small">Loading…</span></div>
     <div class="card" id="trade">
       <div class="seg"><button class="chip on" data-s="buy">Buy</button><button class="chip" data-s="sell">Sell</button></div>
       <div class="seg"><button class="chip on" data-k="market">Market</button><button class="chip" data-k="limit">Limit</button></div>
-      <div class="bar"><input type="number" id="n" min="1" step="1" inputmode="numeric" placeholder="Shares" style="flex:1">
-        <input type="number" id="lp" min="0.01" step="0.01" inputmode="decimal" placeholder="Limit price $" style="flex:1;display:none"></div>
+      <div class="bar"><input type="number" id="n" min="1" step="1" inputmode="numeric" placeholder="${ix ? "Units" : "Shares"}" style="flex:1">
+        <input type="number" id="lp" min="0.01" step="0.01" inputmode="decimal" placeholder="Limit price $${ix ? " a unit" : ""}" style="flex:1;display:none"></div>
       <div id="pv" class="kv small" style="min-height:60px"></div><div id="out"></div>
       <button class="go buy" id="go" disabled>Buy</button>
       <div id="mm" class="small dim" style="margin-top:12px"></div><div id="last" class="small dim"></div></div>
     <h2>Order book ${help("trading")}</h2><div class="card"><div id="book" class="book small"></div></div>
-    <h2>Next 7 days ${help("dividends")}</h2><div class="card" id="ol"><span class="dim small">Loading…</span></div>
+    ${ix ? `<h2>What a unit holds ${help("indexes")}</h2>` : `<h2>Next 7 days ${help("dividends")}</h2>`}<div class="card" id="ol"><span class="dim small">Loading…</span></div>
     <h2>Dividends ${help("dividends")}</h2><div class="card" id="dh"><span class="dim small">Loading…</span></div>
     <h2>Your open orders here</h2><div class="card" id="mine"></div>
     <h2>Recent trades</h2><div class="card" id="trades"></div>`;
@@ -406,13 +457,13 @@ async function athlete(ticker) {
     const lines = (arr, c) => arr.map(l => `<div class="lvl ${c}" style="--w:${Math.round(l.shares / most * 100)}%"><span>${cents(l.price)}</span><span class="sh">× ${l.shares}</span>${l.asleep > 0 ? `<span class="zz dim">${l.asleep} asleep</span>` : ""}</div>`).join("") || `<div class="dim" style="padding:6px 8px">none</div>`;
     $("#book").innerHTML = `<div><div class="label">Bids (buyers)</div>${lines(b.bids, "bid")}</div><div><div class="label">Offers (sellers)</div>${lines(b.asks, "ask")}</div>`;
     const m = b.market_maker;
-    $("#mm").innerHTML = m.out ? `Market maker: <b>out while his team plays</b>. Fair value ${money(m.fair_value)}.` :
+    $("#mm").innerHTML = m.out ? (ix ? `Market maker: <b>closed while ${a.sport} games are on</b>. Opens after the overnight update at the new NAV.` : `Market maker: <b>out while his team plays</b>. Fair value ${money(m.fair_value)}.`) :
       `Market maker: sells from <b>${cents(m.sells_from_cents)}</b>${m.buys_from_cents != null ? `, buys from <b>${cents(m.buys_from_cents)}</b>` : ", has none to sell back"}.`;
     $("#last").textContent = b.last ? `Last trade ${cents(b.last.price_cents)} (${b.last.shares} sh)` : "No trades here yet.";
   };
   const loadMine = async () => {
     const os = (await q(sb.from("orders").select("*").eq("market_id", league.id).eq("athlete_id", a.id).eq("status", "open").order("placed_at", { ascending: false }))); if (my !== token) return;
-    $("#mine").innerHTML = os.map(o => `<div class="kv small"><span>${o.side === "buy" ? "Buy" : "Sell"} ${o.remaining} at ${cents(o.limit_cents)}</span><button class="chip small" data-c="${o.id}">Cancel</button></div>`).join("") || `<span class="dim">None.</span>`;
+    $("#mine").innerHTML = os.map(o => `<div class="kv small"><span>${o.side === "buy" ? "Buy" : "Sell"} ${o.remaining}${ix ? " " + unitWord(a, o.remaining) : ""} at ${cents(o.limit_cents)}</span><button class="chip small" data-c="${o.id}">Cancel</button></div>`).join("") || `<span class="dim">None.</span>`;
   };
   const loadTrades = async () => {
     const ts = await q(sb.from("trades").select("at,shares,cents,buyer_id,seller_id").eq("market_id", league.id).eq("athlete_id", a.id).order("at", { ascending: false }).limit(8)); if (my !== token) return;
@@ -431,11 +482,11 @@ async function athlete(ticker) {
       preview = r; go.disabled = false;
       pv.innerHTML = r.filled > 0 ? `<span>${side === "buy" ? "Would cost" : "Would bring"}</span><b class="num">${cents(r.cents)}</b>
           <span>Fills now</span><span class="num">${r.filled} of ${r.shares}</span>
-          <span>Average per share</span><span class="num">${cents(r.cents / r.filled)}</span>` : `<span class="dim">Nothing fills right now.</span><span></span>`;
+          <span>Average per ${u}</span><span class="num">${cents(r.cents / r.filled)}</span>` : `<span class="dim">Nothing fills right now.</span><span></span>`;
       pv.innerHTML += kind === "limit" && r.waiting > 0 ? `<span>Waits in the book</span><span class="num">${r.waiting}</span>` : "";
       if (kind === "market" && r.dropped > 0) pv.innerHTML += `<span>Not ordered</span><span class="num">${r.dropped}</span>`;
-      if (r.market_maker_out) pv.innerHTML += `<span class="dim">Market maker is out.</span><span></span>`;
-    } catch (e) { if (s2 === seq) { pv.innerHTML = ""; out.innerHTML = fail(e); } }
+      if (r.market_maker_out) pv.innerHTML += `<span class="dim">${ix ? `Closed while ${a.sport} games are on.` : "Market maker is out."}</span><span></span>`;
+    } catch (e) { if (s2 === seq) { pv.innerHTML = ""; out.innerHTML = fail(plain(a, e)); } }
   };
   go.onclick = async () => {
     if (!preview) return; go.disabled = true; const shares = parseInt(n.value, 10);
@@ -446,7 +497,7 @@ async function athlete(ticker) {
       out.innerHTML = `<div class="msg ok">` + (r.filled ? `${side === "buy" ? "Bought" : "Sold"} ${r.filled} of ${r.shares} ${r.ticker} for ${cents(r.cents)}` : `Order placed: ${r.shares} ${r.ticker}`) +
         (r.waiting ? `; ${r.waiting} waiting in the book` : "") + (r.dropped ? `; ${r.dropped} not ordered` : "") + `.</div>`;
       refreshAll();
-    } catch (e) { out.innerHTML = fail(e); refresh(); }
+    } catch (e) { out.innerHTML = fail(plain(a, e)); refresh(); }
   };
   n.oninput = lp.oninput = refresh;
   $("#trade").onclick = e => {
@@ -461,7 +512,7 @@ async function athlete(ticker) {
   };
   $("#mine").onclick = async e => { const c = e.target.dataset.c; if (!c) return; try { await rpc("cancel_order", { p_order: +c }); refreshAll(); } catch (err) { out.innerHTML = fail(err); } };
   await refreshAll();
-  loadOutlook(a, my).catch(e => { if (my === token) $("#ol").innerHTML = fail(e); });
+  (ix ? loadMembers(a, my) : loadOutlook(a, my)).catch(e => { if (my === token) $("#ol").innerHTML = fail(e); });
   loadHistory(a, my).catch(e => { if (my === token) $("#ph").innerHTML = fail(e); });
   pollTimer = setInterval(() => { if (!document.hidden && my === token) Promise.all([loadBook(), loadMine(), loadTrades()]).catch(() => {}); }, 5000);
 }
@@ -487,9 +538,9 @@ async function portfolio() {
       <div class="tile"><span class="label">Shares at fair value</span><b>${cents(acct.holdings_cents)}</b></div>
       <div class="tile"><span class="label">Set aside for waiting orders</span><b>${cents(acct.set_aside_cents)}</b></div>
       <div class="tile wide"><span class="label">If you sold everything now</span><span class="num"><b style="display:inline">${cents(sellNow)}</b>${acct.holdings.length ? ` <span class="dim small">(${cents(gap)})</span>` : ""}</span></div></div>
-    <h2>Holdings</h2><div class="card">${acct.holdings.length ? `<table><tr><th>Athlete</th><th class="num">Shares</th><th class="num">Fair value</th><th class="num">Sell now</th></tr>
-      ${acct.holdings.map(h => { const a = athleteOf(h); return `<tr><td><div class="who">${av(a.name, a.team, "sm")}<div><a href="#/athlete/${a.ticker}">${esc(a.name)}</a><div class="dim small">${a.ticker} · ${a.team}</div></div></div></td>
-        <td class="num">${h.shares}${h.set_aside ? `<div class="dim small">${h.set_aside} for sale</div>` : ""}</td><td class="num">${cents(h.value_cents)}</td>
+    <h2>Holdings</h2><div class="card">${acct.holdings.length ? `<table><tr><th>Holding</th><th class="num">Shares</th><th class="num">Fair value</th><th class="num">Sell now</th></tr>
+      ${acct.holdings.map(h => { const a = athleteOf(h); return `<tr><td><div class="who">${av(a.name, isIndex(a) ? a.ticker : a.team, "sm")}<div><a href="#/athlete/${a.ticker}">${esc(label(a))}</a><div class="dim small">${a.ticker} · ${isIndex(a) ? `${a.sport} index, closes during games` : a.team}</div></div></div></td>
+        <td class="num">${h.shares}${isIndex(a) ? ` <span class="dim small">units</span>` : ""}${h.set_aside ? `<div class="dim small">${h.set_aside} for sale</div>` : ""}</td><td class="num">${cents(h.value_cents)}</td>
         <td class="num dim">${cents(h.sell_cents)}</td></tr>`; }).join("")}</table>
       <div class="dim small" style="margin-top:6px">Sell now: what the market maker would pay for all your shares of that athlete at once, after the spread and the drop a big sale causes.</div>` : `<span class="dim">Nothing yet. Pick an athlete on the Market screen.</span>`}</div>
     <h2>Open orders</h2><div id="oo" class="card">${acct.open_orders.map(o => { const a = by[o.athlete_id]; return `<div class="kv small"><span>${o.side === "buy" ? "Buy" : "Sell"} ${o.remaining} <a href="#/athlete/${a.ticker}">${a.ticker}</a> at ${cents(o.limit_cents)}</span><button class="chip small" data-c="${o.id}">Cancel</button></div>`; }).join("") || `<span class="dim">None.</span>`}</div><div id="out"></div>`;
@@ -560,7 +611,7 @@ async function player(id, my) {
   const by = Object.fromEntries(list.map(a => [a.id, a])), held = {};
   ts.forEach(t => held[t.athlete_id] = (held[t.athlete_id] || 0) + (t.buyer_id === id ? t.shares : -t.shares));
   view.innerHTML = `<a class="back" href="#/league">‹ League</a><h2 style="margin-top:4px;font-size:24px">${av(names[id]?.display_name || "Player", id)} ${esc(names[id]?.display_name || "Player")}</h2>
-    <div class="card"><b>Holdings</b>${Object.entries(held).filter(([, s]) => s > 0).map(([a, s]) => `<div class="kv small"><span>${esc(by[a].name)} <span class="dim">${by[a].ticker}</span></span><span class="num">${s} sh</span></div>`).join("") || `<div class="dim">None.</div>`}</div>
+    <div class="card"><b>Holdings</b>${Object.entries(held).filter(([, s]) => s > 0).map(([a, s]) => `<div class="kv small"><span>${esc(label(by[a]))} <span class="dim">${by[a].ticker}</span></span><span class="num">${s} ${isIndex(by[a]) ? "units" : "sh"}</span></div>`).join("") || `<div class="dim">None.</div>`}</div>
     <div class="card"><b>Recent trades</b>${ts.slice(0, 15).map(t => `<div class="small">${new Date(t.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${t.buyer_id === id ? "bought" : "sold"} ${t.shares} ${by[t.athlete_id].ticker} for ${cents(t.cents)}</div>`).join("") || `<div class="dim">None.</div>`}</div>`;
 }
 
@@ -570,6 +621,16 @@ const weekStart = iso => {   // the Tuesday on or before an Eastern day (YYYY-MM
   t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 5) % 7);
   return t.toISOString().slice(0, 10);
 };
+
+// The overnight report's index lines: the biggest moves of the day, with what each unit paid.
+function indexMoves(xs) {
+  const moved = xs.filter(x => x.nav_before).map(x => ({ ...x, ch: x.nav / x.nav_before - 1 }))
+    .sort((p, q2) => Math.abs(q2.ch) - Math.abs(p.ch)).slice(0, 6);
+  if (!moved.length) return "";
+  return `<div class="card"><b>Indexes ${help("indexes")}</b><table>${moved.map(x => `<tr><td><a href="#/athlete/${esc(x.ticker)}">${esc(x.name)} index</a> <span class="dim small">${esc(x.ticker)}</span></td>
+    <td class="num">${money(x.nav_before)} → ${money(x.nav)}</td><td class="num ${cls(x.ch)}">${pct(x.ch)}</td>
+    <td class="num dim">${x.dividend_per_unit ? money(x.dividend_per_unit, 3) + "/unit" : ""}</td></tr>`).join("")}</table></div>`;
+}
 
 async function report() {
   const my = ++token;
@@ -593,6 +654,7 @@ async function report() {
     ${(r.overnight_fills || []).length ? `<div class="card"><b>Filled overnight</b>${r.overnight_fills.map(f => `<div class="small">${esc(f.display_name)}'s ${f.side === "buy" ? "buy" : "sale"} of ${f.shares} ${esc(f.ticker)}${f.kind === "limit" ? ` at ${cents(f.limit_cents)}` : ""} filled at ${cents(f.cents / f.shares)} overnight</div>`).join("")}</div>` : ""}
     ${(r.top_dividends || []).length ? `<div class="card"><b>Biggest dividends</b><table>${r.top_dividends.map(t => `<tr><td>${esc(t.name)} <span class="dim small">${t.ticker}</span></td><td class="num">${t.points.toFixed(2)} pts</td><td class="num">${money(t.per_share, 3)}/sh</td></tr>`).join("")}</table></div>` : ""}
     ${(r.gainers || []).length ? `<div class="card"><b>Biggest rises</b><table>${r.gainers.map(mover).join("")}</table></div><div class="card"><b>Biggest falls</b><table>${(r.losers || []).map(mover).join("")}</table></div>` : ""}
+    ${(r.indexes || []).length ? indexMoves(r.indexes) : ""}
     ${(r.busiest || []).length ? `<div class="card"><b>Busiest stocks</b>${r.busiest.map(b => `<div class="small">${esc(b.name)} ${b.ticker}: ${b.shares} shares in ${b.trades} trades</div>`).join("")}</div>` : ""}
     ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}`;
   view.innerHTML = `<h2 style="margin-top:0">This week's reports</h2>${week}${ordered.map(oneDay).join("")}

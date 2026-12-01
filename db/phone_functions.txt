@@ -14,3 +14,4 @@ account_history
 universal_market
 join_universal
 refresh_my_achievements
+index_list
