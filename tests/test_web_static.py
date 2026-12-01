@@ -67,11 +67,11 @@ class Site(unittest.TestCase):
                         text = f.read()
                     self.assertNotRegex(text, r"sb_secret_|service_role|sbp_[0-9a-f]{20}", n)
 
-    def test_config_still_points_at_the_test_project(self):
+    def test_config_points_at_the_live_project(self):
         online = json.load(open(os.path.join(ROOT, "config", "online.json")))
         config = read("config.js")
-        self.assertIn(online["test"]["url"], config)
-        self.assertNotIn(online["live"]["url"], config)
+        self.assertIn(online["live"]["url"], config)
+        self.assertNotIn(online["test"]["url"], config)
 
     def test_code_box_fits_supabases_code(self):
         from tools.auth_setup import OTP_LENGTH

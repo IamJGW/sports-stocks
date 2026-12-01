@@ -2,8 +2,8 @@
 # because GitHub's timer is often late. A run with nothing to do says so; a run that stops fails, and GitHub emails
 # about a failed run. Each run also keeps the free Supabase project from going idle.
 #
-# Runs against the TEST project until Justin OKs live: then change --target test to --target live and the secret to
-# SUPABASE_SECRET_KEY (the live project's address comes from config/online.json, which is public).
+# Runs against the LIVE project since the 1 Dec 2026 switch (owner OK 1 and 3 Nov). The live project's address comes
+# from config/online.json, which is public; its secret key is the GitHub secret SUPABASE_SECRET_KEY.
 name: Nightly robot
 
 on:
@@ -33,5 +33,5 @@ jobs:
           python-version: "3.12"
       - name: Overnight update
         env:
-          TEST_SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_TEST_SECRET_KEY }}
-        run: python3 tools/nightly.py --online --target test --quiet
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python3 tools/nightly.py --online --target live --quiet
