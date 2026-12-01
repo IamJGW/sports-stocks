@@ -459,8 +459,10 @@ class Run:
                "players": [dict(me, dividend_cents=0, net_worth_cents=10020000)],
                "overnight_fills": [{"order_id": 1, "display_name": self.name, "side": "buy", "shares": 3,
                                     "ticker": self.x["ticker"], "kind": "limit", "limit_cents": 4500, "cents": 13200}]}
-        self.db.insert("reports", [{"market_id": self.league, "day": b["day"], "made_at": b["made_at"], "body": b}
-                                   for b in (sun, mon)], on_conflict="market_id,day", existing="ignore")
+        # One report per league, day and sport since db/migrations/010.
+        self.db.insert("reports", [{"market_id": self.league, "day": b["day"], "season_id": SEASON,
+                                    "made_at": b["made_at"], "body": b}
+                                   for b in (sun, mon)], on_conflict="market_id,day,season_id", existing="ignore")
         t.hash("#/report")
         t.wait_text("#view", "Filled overnight")
         t.wait_text("#view", f"{self.name}'s buy of 3 {self.x['ticker']} at $45.00 filled at $44.00 overnight")

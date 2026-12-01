@@ -249,3 +249,47 @@ branch `nba-nhl`, nothing pushed, no database written).
 - Tests: 112 offline tests run, 111 pass; the 1 error and 11 skips need files kept only in the main checkout (the
   rebuilt economy workbook and `save/`). Online tests not run.
 
+
+**2026-12-01 (afternoon), steps 3-5 on the test project: done** (Opus; worktree `~/Games_Dev/sports-exchange-nbanhl`,
+branch `nba-nhl`; TEST project only, live untouched, nothing pushed).
+- **Merged `main` (`73a69d7`)** into `nba-nhl` (`2b0f568`): main's new look, team moves, dark only, 008's "Sports Stocks
+  Universal". `web/app.js` keeps main's screens plus several-sport league creation; the Report screen keeps main's
+  weekly view and heads each sport's day "NBA: games on ..." when a league trades several. `tools/nightly.py` keeps
+  `run_all` and passes main's new `rosters` flag through to each season (only the NFL feed has rosters).
+- **Step 3:** `python3 tools/db.py test push` applied 010; safety check passed.
+- **Step 4:** `seed_season.py nba|nhl` rebuilt both saves (identical to the 8 Nov sandbox build, tickers included);
+  `upload_season.py test` for both, read back exact. Test league **"Three sports test"**
+  (`b586554e-7ce0-4127-8277-6e7861ec55ff`, code HKKVM5) made by a signed-in test phone with 010's
+  `create_league(name, seasons[], ...)`: NFL, NBA and NHL. So that a past night can pay it, its start was moved to 27 Nov
+  and two players (Ann, Ben = tester01/02) were given market-maker buys at 27 Nov 10:00 Eastern by SQL, each with a
+  filled order and priced by the database's own `mm_buy_cost_cents`; `check_league` clean.
+- **Alpha Test League** (closed 1 Dec 07:51, NFL only): snapshot of the league, members' cash, trades, orders,
+  dividends and reports before and after all robot runs: identical. It can't be paid: it trades only `nfl-2026`,
+  already paid through 30 Nov, and it is already closed.
+- **Step 5:** robot `--season nfl-2026,nba-2027,nhl-2027`. NFL: nothing new (plus the Daniel Jones team move on test).
+  NBA: caught up 20 Oct-30 Nov in that run (303 games). NHL stopped twice on real feed quirks, fixed and resumed:
+  1. *Goals with no shot.* ESPN records an own goal (credited to the last attacker, not a shot on goal) with play text
+     that has no shot type: ", assists: none" or "Jack Roslovic Goal (5), assists: none". The goalie's saves are then
+     one more than shots against minus goals against (Lankinen 1 Oct, Jarry and Vejmelka 24 Oct). Now allowed, one per
+     such goal his team let in, with a note; anything else still stops the day (`034c0d0`, `67b02ea`).
+  2. *Teams with no listed athlete.* NHL 2026-27 lists nobody on Calgary or Vancouver, so CGY at VAN (3 Oct) named no
+     listed athlete. The check now applies only when a team has one (`8585800`).
+  Then NHL caught up 29 Sep-30 Nov (435 games). All three status rows clean; no NBA/NHL game before today unpaid.
+- **Hand check, to the cent** (scratchpad script; points from `tests/test_real_night.py`, rate from the season):
+  NBA 29 Nov: Wembanyama 100 sh x 82.5 = $110.11, Jokic 40 sh = $22.74 and 25 sh = $14.21; NHL 28 Nov: Rantanen
+  60 sh x 8.5 = $59.26 and 15 sh = $14.82, Heiskanen 30 x 13.5 = $47.06, Oettinger 20 x 5.25 = $12.20, Vasilevskiy
+  10 x 5.4 = $6.28. Database points equal the hand points; no other dividends those nights. Reports: one per sport
+  per day (010's key works).
+- Honest caveat on "one robot run": the NBA night was paid in the all-three-sports run; the NHL night in the resumed run
+  after the two fixes. The offline `test_real_night` pays both nights in one `run_all`.
+- **NHL weeks (27 vs ESPN's 28):** left at 27. The rate multiplies by weeks and fair value divides by them, so prices
+  don't move; 28 would only raise every NHL dividend 3.7% (about 1.93% a week now instead of 2%). Not worth a change
+  mid-season; revisit with the workbook for 2027-28.
+- **Tests:** offline 134 of 134 (with the workbook, `save/` and the NFL box scores copied from the main checkout, not
+  committed). Full `tests/run.py` on the test project with 010: 192 of 192, none skipped. Browser flows on a copy of
+  `web/` pointing at the test project (`--web`): 32 of 34, B11 wrote its pretend reports with the old (league, day) key;
+  fixed to (league, day, season), then B11 passes at both sizes, so 34 of 34. Alpha Test League checked again after the
+  suite and flows: unchanged.
+- **Not checked:** the site's several-sport screens signed in, in a browser, against this league (the sport filter was
+  seen on the sandbox on 8 Nov; the Report screen's per-sport headings only in code). That belongs with step 6.
+- **Next:** step 6 (site, Sonnet medium), then step 7. Step 8 (live) needs Justin's OK, see below.
