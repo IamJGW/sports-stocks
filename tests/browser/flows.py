@@ -79,6 +79,14 @@ def eastern_ms(hour, minute):
     return int(datetime(d.year, d.month, d.day, hour, minute, tzinfo=L.EASTERN).timestamp() * 1000)
 
 
+
+def wait_book_line(t, price, shares, timeout=20):
+    """Wait for a bid or offer line 'price × shares' in the order book, however the page lays the two out."""
+    key = json.dumps(f"{price}×{shares}")
+    t.wait(f"""[...document.querySelectorAll('#book .bid, #book .ask')].some(e => {{
+             const s = e.textContent.replace(/\\s+/g, ''), k = {key};
+             return s.startsWith(k) && !/\\d/.test(s.charAt(k.length)); }})""", timeout, f"{price} × {shares} in #book")
+
 class Run:
     def __init__(self, target, viewport, base, tab, web):
         self.target, self.viewport, self.base, self.tab, self.web = target, viewport, base, tab, web
@@ -345,7 +353,7 @@ class Run:
         t.click("#go")
         t.wait_text("#out .msg.ok", "Order placed")
         t.wait_text("#mine", f"Sell 2 at {dollars(price)}")
-        t.wait_text("#book", f"{dollars(price)} × 2")
+        wait_book_line(t, dollars(price), 2)
         self.shot("B07", "waiting")
         order = self.db.select("orders", market_id=f"eq.{self.league}", member_id=f"eq.{self.me_id}", status="eq.open")
         check(len(order) == 1, f"Open orders in the database: {order}")
@@ -364,7 +372,7 @@ class Run:
         check(price > mm["buys_from_cents"] + 2, "The market maker's spread is too narrow for this flow.")
         t0 = time.time()
         self.order(self.b, y["id"], "sell", "limit", 10, price)
-        t.wait_text("#book", f"{dollars(price)} × 10", 10)   # no reload: the page's own check of the book
+        wait_book_line(t, dollars(price), 10, 10)   # no reload: the page's own check of the book
         seen = time.time() - t0
         self.shot("B08", "their-order")
         t.fill("#n", "4")
@@ -425,7 +433,7 @@ class Run:
         t.hash("#/league")
         t.wait_text("#view table", "Tester B")
         board = self.b.rpc("leaderboard", p_market=self.league)
-        names = t.eval("[...document.querySelectorAll('#view table a')].map(a => a.innerText.trim())")
+        names = t.eval("[...document.querySelectorAll('#view table a[href^=\"#/league/\"]')].map(a => a.innerText.trim())")
         check(names == [r["display_name"] for r in board], f"Leaderboard order {names}.")
         bm = next(r for r in board if r["display_name"] == "Tester B")
         self.shot("B10", "board")
