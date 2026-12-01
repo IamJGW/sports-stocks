@@ -15,7 +15,10 @@ Shoot-out goals are not goals for scoring.
 Checks before paying (any failure is a problem and nothing is paid that day):
   - each skater's goals and assists match the scoring plays he is named in;
   - each team's goals (plus one for a shoot-out win) match the final score;
-  - each goalie's saves = shots against - goals against;
+  - each goalie's saves = shots against - goals against, allowing one more for each goal his team let in that ESPN
+    records with no shot (play text without "Goal (", e.g. EDM at VAN, 1 Oct 2026: an own goal credited to the last
+    attacker isn't a shot on goal, so the goalie's 20 shots against, 8 goals against and 13 saves are all right);
+    such a game leaves a note for the hand check;
   - every number is in a believable range.
 Checked on 1 Dec 2026 against real box scores (tests/fixtures/real_nhl_*): the summary has no "scoringPlays" list, but
 its "plays" carry scoringPlay, typed participants (scorer, assister) and a strength ("Even Strength", "Power Play",
@@ -100,6 +103,24 @@ def scoring_plays(raw, team_ids):
     return out
 
 
+def _goals_without_a_shot(raw, team_ids):
+    """Goals ESPN records with no shot (play text without "Goal ("), by the team that let them in. A play with no text
+    at all is not one: only ESPN's own wording marks it."""
+    plays = raw.get("scoringPlays")
+    if plays is None:
+        plays = [p for p in raw.get("plays", []) if p.get("scoringPlay")]
+    out = {}
+    for p in plays:
+        if _is_shootout(p) or not p.get("text") or "Goal (" in p["text"]:
+            continue
+        t = p.get("team", {})
+        scored = t.get("abbreviation") or team_ids.get(str(t.get("id")))
+        for other in team_ids.values():
+            if other != scored:
+                out[other] = out.get(other, 0) + 1
+    return out
+
+
 def parse_game(raw):
     """Stat lines for every skater and goalie who played, plus the checks that the numbers add up.
 
@@ -113,6 +134,7 @@ def parse_game(raw):
     team_ids = {str(t["team"].get("id")): t["team"]["abbreviation"] for t in teams}
     goalies = {}   # team -> [(athlete id, toi)]
     goals_by_team = {}
+    no_shot = _goals_without_a_shot(raw, team_ids)   # team that let them in -> count
 
     def new_line(aid, name, team, goalie, toi):
         lines[aid] = {"athlete_id": aid, "name": name, "team": team, "goalie": goalie, "toi": round(toi, 2),
@@ -154,9 +176,13 @@ def parse_game(raw):
                 ln = new_line(str(a["athlete"]["id"]), a["athlete"]["displayName"], team, True, toi)
                 ln["goals_against"], ln["saves"] = num(stats[idx["goals_against"]]), num(stats[idx["saves"]])
                 sa = num(stats[idx["shots_against"]])
-                if ln["saves"] != sa - ln["goals_against"]:
+                extra = ln["saves"] - (sa - ln["goals_against"])
+                if not 0 <= extra <= no_shot.get(team, 0):
                     problems.append(f"{ln['name']}: {ln['saves']} saves isn't {sa} shots against - "
                                     f"{ln['goals_against']} goals against")
+                elif extra:
+                    notes.append(f"{ln['name']}: {ln['saves']} saves from {sa} shots against and "
+                                 f"{ln['goals_against']} goals against; {extra} of the goals had no shot (ESPN)")
                 goalies.setdefault(team, []).append((ln["athlete_id"], toi))
 
     # Goals, assists and power-play points from the scoring plays, checked against the skaters' rows.

@@ -118,6 +118,38 @@ class RealAdapters(unittest.TestCase):
             self.assertEqual(asked, [])
 
 
+class GoalWithoutAShot(unittest.TestCase):
+    """EDM 9 at VAN 7, 1 Oct 2026 (a real game; the first NHL catch-up on the test project stopped on it). ESPN
+    records one EDM goal with no shot, as the NHL does an own goal, so Lankinen's saves are one more than shots
+    against minus goals against. That pays, with a note; one save more than that still stops the day."""
+    NAME = "nhl_own_goal_401891829.json.gz"
+
+    def test_parses_with_a_note(self):
+        p = H.parse_game(load(self.NAME))
+        self.assertEqual(p["problems"], [])
+        self.assertTrue(any("Kevin Lankinen" in n and "no shot" in n for n in p["notes"]), p["notes"])
+        goalie = [x for x in p["lines"].values() if x["name"] == "Kevin Lankinen"][0]
+        self.assertEqual((goalie["saves"], goalie["goals_against"]), (13, 8))
+
+    def test_one_save_too_many_still_stops(self):
+        raw = load(self.NAME)
+        for t in raw["boxscore"]["players"]:
+            for s in t["statistics"]:
+                if "saves" in s.get("keys", []):
+                    i = s["keys"].index("saves")
+                    for a in s["athletes"]:
+                        if a["athlete"]["displayName"] == "Kevin Lankinen":
+                            a["stats"][i] = "14"
+        self.assertTrue(any("Kevin Lankinen" in x for x in H.parse_game(raw)["problems"]))
+
+    def test_without_the_odd_goal_the_strict_rule_holds(self):
+        raw = load(self.NAME)
+        for p in raw["plays"]:
+            if p.get("scoringPlay") and "Goal (" not in p["text"]:
+                p["text"] = "Evan Bouchard Goal (2) Wrist Shot, assists: none"
+        self.assertTrue(any("Kevin Lankinen" in x for x in H.parse_game(raw)["problems"]))
+
+
 class RealNightRobot(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
