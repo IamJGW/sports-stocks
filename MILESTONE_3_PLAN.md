@@ -344,3 +344,18 @@ Runbook for step 8, in this order (from `~/Games_Dev/sports-exchange-nbanhl`, br
    go green.
 5. `add_league_season` for Beta Test League (`085fb4eb-40ab-4de9-b08b-e3aef71a58cd`) with `nba-2027` and `nhl-2027`
    (secret key); the universal market already gets them from 008's trigger at step 2. Then `check_league` on both.
+
+**2026-12-01, 19:25-19:35 UTC: step 8 done on live** (Justin's yes typed in this session: "Yes, go live").
+1. `tools/db.py live push`: 010 applied after 011; safety check passed; reports keyed (market_id, day, season_id);
+   both `create_league` versions and `add_league_season` present.
+2. `upload_season.py live` for `nba-2027` and `nhl-2027`: 150 each, read back exact; rates as on test; the universal
+   market picked both up; no ticker repeats across the 552 athletes.
+3. Catch-up from the Mac (saved box scores): exit 0; 303 NBA and 435 NHL games paid, none before today unpaid; nobody
+   held them, so no dividends. Live equals test: all 300 fair values identical, 5,730 payouts with the same total.
+   No "Achievements not awarded" on live.
+4. `nba-nhl` fast-forwarded onto `main` (`a31ca0c..dda3284`) and pushed. Pages deploy green; `index.html`, `app.js`,
+   `me.js`, `style.css`, `rules.css` and `config.js` on the site match the branch byte for byte. Robot started by hand
+   on GitHub (run 46727045132): green, "seasons nfl-2026, nba-2027, nhl-2027", nothing new to pay.
+5. `add_league_season` for Beta Test League: now NFL, NBA, NHL. `check_league` clean on it and on the universal market.
+Not checked: the live site signed in (flows never run against live); Justin will see it on his phone.
+Next: step 9, friends' beta with three sports and a tester survey.
