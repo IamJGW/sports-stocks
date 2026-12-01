@@ -19,7 +19,6 @@ def db_out(espn_id):
     return online.sql(f"select private.mm_out({aid}, now()) is not null as out")[0]["out"]
 
 
-@unittest.skip("Writes to a database: waiting for Justin's OK on the CEO Desk")
 class TeamMovesOnline(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
