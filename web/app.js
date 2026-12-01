@@ -630,15 +630,17 @@ function route() {
   document.body.classList.toggle("out", !user);   // no tab bar until signed in
   if (!user) { document.querySelectorAll("nav a").forEach(a => a.classList.remove("on")); return signin(); }
   const [, tab, arg] = (location.hash || "#/market").split("/");
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.tab === (tab === "athlete" ? "market" : tab)));
+  const navTab = { athlete: "market", rules: "me" }[tab] || tab;   // How it works lives inside Profile
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.tab === navTab));
   window.scrollTo(0, 0);
   const run = tab === "athlete" ? () => athlete(decodeURIComponent(arg)) : tab === "portfolio" ? portfolio : tab === "league" ? () => leaguePage(arg) :
-    tab === "leagues" ? leagues : tab === "report" ? report : tab === "rules" ? () => rules(arg) : market;
+    tab === "leagues" ? leagues : tab === "report" ? report : tab === "rules" ? () => rules(arg) : tab === "me" ? me : market;
   run().catch(e => { view.innerHTML = fail(e); });
 }
 async function start() {
   const { data } = await sb.auth.getSession();
   user = data.session?.user || null;
+  applyTheme();   // me.js: sets the browser bar colour for the chosen appearance
   $("#season").textContent = SS.season;
   if (user) { await loadLeague().catch(() => {}); banner();
     if (new URLSearchParams(location.search).get("join")) location.hash = "#/leagues"; }

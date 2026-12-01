@@ -624,3 +624,9 @@ answered 401). Branch `live-switch`, pushed to `main` as `269d1a6`.
   style.css match the branch. Robot started by hand on GitHub: green, "Online robot: live project".
 - Step 11: Alpha Test League off `protected_leagues.json` (copy kept as `.before-2026-12-01`).
 - Left for Justin: step 4 (Mac 4:00 job off) and step 10 (new league on live, send the join link).
+- **Bigger NFL list on live (1 Dec, owner OK):** the 252-athlete list Justin asked for on 8 Nov had only reached the
+  sandbox (erased at the switch), so live started with the Mac's 120. Cherry-picked `03eda7c` (as `4e9e6e9`), rebuilt
+  `save/sandbox/nfl-2026.sqlite` through 30 Nov (`tools/seed_nfl.py`), then `upload_season.py live --save
+  save/sandbox/nfl-2026.sqlite --refresh`: 252 athletes, read back exact. The 120's stat lines and payouts match the Mac
+  save exactly; their fair values moved 0.3% on average, 1.24% at most, before any trade on live. Robot by hand: exit 0,
+  Daniel Jones IND -> ATL again. From now on the live season's source is the 252 save, never `save/game.sqlite` (120).
