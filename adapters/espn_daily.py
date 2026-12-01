@@ -14,9 +14,8 @@ nightly code can use any sport's module the way it uses espn_nfl:
     FeedError
 
 Downloads are cached in data/espn_<sport>_<season>/: finished games for good (gzipped), a week's scoreboard once
-every game in it is final. CHECK ON 1 DEC: the scoreboard's date-range request (dates=YYYYMMDD-YYYYMMDD) and every
-field read here were written from the NFL feed's shape and ESPN's documented layout, not from a saved NBA or NHL
-download; MILESTONE_3_PLAN.md, step 1 of the 1 December work, checks them against the real feed.
+every game in it is final. Checked against the real feed on 1 Dec 2026 (tests/fixtures/real_*): the date-range
+request is refused, so a week is read day by day; every other field read here matched.
 """
 import gzip
 import json
@@ -121,19 +120,41 @@ class DailyFeed:
         os.makedirs(self.cache, exist_ok=True)
         return os.path.join(self.cache, name)
 
-    def week_schedule(self, week, offline=False):
-        """Regular-season games of one game week. Uses the saved copy when every game in it is final (or offline)."""
+    def week_schedule(self, week, offline=False, today=None, get=None):
+        """Regular-season games of one game week. Uses the saved copy when the week is over and every game in it is
+        final (or offline).
+
+        Checked against the real feed on 1 Dec 2026: ESPN's NBA and NHL scoreboards refuse a date range
+        (dates=YYYYMMDD-YYYYMMDD answers 400 "Failed to get events endpoint"), so a week is read one day at a time
+        (dates=YYYYMMDD; a day's list runs on Eastern dates, so a late West Coast game is in its Eastern day). Days
+        more than one day after today aren't asked for: a week still to come is read as its days arrive, so a run asks
+        for at most about 8 days per sport once the past weeks are saved. today: an Eastern date (for tests)."""
+        get = get or _get
+        today = today or datetime.now(EASTERN).date()
+        first, last = self.week_days(week)
         path = self._path(f"schedule_week{week:02d}.json.gz")
         if os.path.exists(path):
             cached = self.parse_schedule(_read_gz(path), week)
-            if offline or (cached and all(g["final"] for g in cached)):
+            if offline or (last < today and cached and all(g["final"] for g in cached)):
                 return cached
         if offline:
             raise FeedError(f"No saved {self.sport.upper()} schedule for week {week} and offline mode is on.")
-        first, last = self.week_days(week)
-        raw = _get(f"{self.site}/scoreboard?dates={first:%Y%m%d}-{last:%Y%m%d}&seasontype=2&limit=500")
-        games = self.parse_schedule(raw, week)
-        _write_gz(path, raw)
+        horizon = today + timedelta(days=1)
+        if first > horizon:
+            return []
+        leagues, events, seen = [], [], set()
+        day = first
+        while day <= min(last, horizon):
+            raw = get(f"{self.site}/scoreboard?dates={day:%Y%m%d}")
+            leagues = leagues or raw.get("leagues") or []
+            for e in raw.get("events", []):
+                if str(e.get("id")) not in seen:
+                    seen.add(str(e.get("id")))
+                    events.append(e)
+            day += timedelta(days=1)
+        merged = {"leagues": leagues, "events": events}
+        games = self.parse_schedule(merged, week)
+        _write_gz(path, merged)
         return games
 
     def parse_schedule(self, raw, week):

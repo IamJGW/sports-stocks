@@ -11,3 +11,6 @@ save/
 checks/
 # 2025 ESPN downloads for research/ (availability study)
 data/espn_nfl_2025/
+# NBA and NHL ESPN downloads (the robot's cache, re-fetched on request)
+data/espn_nba_2027/
+data/espn_nhl_2027/

@@ -17,17 +17,17 @@ Checks before paying (any failure is a problem and nothing is paid that day):
   - each team's goals (plus one for a shoot-out win) match the final score;
   - each goalie's saves = shots against - goals against;
   - every number is in a believable range.
-CHECK ON 1 DEC against a real box score (MILESTONE_3_PLAN.md): the section and column names, and above all how the
-scoring plays name the scorer, the assists and power-play strength. If ESPN's summary has no strength, power-play
-points can't be read and every NHL day stops; the fallback is in the plan.
+Checked on 1 Dec 2026 against real box scores (tests/fixtures/real_nhl_*): the summary has no "scoringPlays" list, but
+its "plays" carry scoringPlay, typed participants (scorer, assister) and a strength ("Even Strength", "Power Play",
+"Empty Net", ...), so power-play points are read from ESPN itself; the plan's fallback isn't needed.
 """
 from datetime import date
 
 from .espn_daily import DailyFeed, FeedError, header, key_index, minutes, num  # noqa: F401
 
 SEASON = 2027
-WEEK1 = date(2026, 10, 5)    # the Monday of opening week (CHECK ON 1 DEC against the real schedule)
-SCHEDULE_WEEKS = 29          # through Sunday 25 April 2027, past the last regular-season day
+WEEK1 = date(2026, 9, 28)    # the Monday of opening week: ESPN's first regular-season night is Tue 29 Sep 2026 (checked 1 Dec)
+SCHEDULE_WEEKS = 29          # through Sunday 18 April 2027, past the last regular-season day (10 Apr on ESPN's calendar)
 TEAMS = ("ANA", "BOS", "BUF", "CAR", "CBJ", "CGY", "CHI", "COL", "DAL", "DET", "EDM", "FLA", "LA", "MIN", "MTL", "NJ",
          "NSH", "NYI", "NYR", "OTT", "PHI", "PIT", "SEA", "SJ", "STL", "TB", "TOR", "UTA", "VAN", "VGK", "WPG", "WSH")
 STAT_KEYS = ("goals", "assists", "shots", "ppg", "ppa", "wins", "goals_against", "saves", "shutouts")

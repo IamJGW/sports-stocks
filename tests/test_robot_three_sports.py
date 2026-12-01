@@ -92,8 +92,8 @@ class ThreeSports(unittest.TestCase):
             self.nfl: (NFLFeed(), range(1, 2)),
             self.nba: (daily_feed(B, self.tmp, {"schedule_week03.json.gz": "nba_scoreboard_week03.json",
                                                 "game_900000101.json.gz": "nba_game_900000101.json"}), range(3, 4)),
-            self.nhl: (daily_feed(H, self.tmp, {"schedule_week05.json.gz": "nhl_scoreboard_week05.json",
-                                                "game_900000201.json.gz": "nhl_game_900000201.json"}), range(5, 6)),
+            self.nhl: (daily_feed(H, self.tmp, {"schedule_week06.json.gz": "nhl_scoreboard_week05.json",
+                                                "game_900000201.json.gz": "nhl_game_900000201.json"}), range(6, 7)),
         }
         self.log = []
 

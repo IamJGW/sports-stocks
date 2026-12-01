@@ -17,7 +17,7 @@ from datetime import date
 from .espn_daily import DailyFeed, FeedError, header, key_index, made_attempted, minutes, num  # noqa: F401
 
 SEASON = 2027          # ESPN names a season by the year it ends: 2027 is 2026-27
-WEEK1 = date(2026, 10, 19)   # the Monday of opening week (CHECK ON 1 DEC against the real schedule)
+WEEK1 = date(2026, 10, 19)   # the Monday of opening week: opening night is Tue 20 Oct 2026 (checked 1 Dec)
 SCHEDULE_WEEKS = 27    # through Sunday 25 April 2027, past the last regular-season day
 TEAMS = ("ATL", "BKN", "BOS", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU", "IND", "LAC", "LAL", "MEM",
          "MIA", "MIL", "MIN", "NO", "NY", "OKC", "ORL", "PHI", "PHX", "POR", "SA", "SAC", "TOR", "UTAH", "WSH")

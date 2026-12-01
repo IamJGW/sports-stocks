@@ -178,7 +178,7 @@ class NHL(unittest.TestCase):
         self.assertEqual(len(p["notes"]), 1)
 
     def test_schedule(self):
-        games = H.parse_schedule(load("nhl_scoreboard_week05.json"), 5)
+        games = H.parse_schedule(load("nhl_scoreboard_week05.json"), 6)   # week 6 since opening week moved to 28 Sep
         self.assertEqual([(g["id"], g["away"], g["home"]) for g in games], [("900000201", "COL", "EDM")])
 
 
@@ -187,7 +187,9 @@ class Weeks(unittest.TestCase):
         self.assertEqual(B.week_of("2026-10-19"), 1)
         self.assertEqual(B.week_of("2026-10-25"), 1)
         self.assertEqual(B.week_of("2026-11-02"), 3)
-        self.assertEqual(H.week_of(date(2026, 11, 2)), 5)
+        self.assertEqual(H.week_of(date(2026, 11, 2)), 6)
+        self.assertEqual(H.week_of("2026-09-29"), 1)    # ESPN's NHL opening night (checked 1 Dec)
+        self.assertEqual(B.week_of("2026-10-20"), 1)    # the NBA's
         self.assertEqual(B.FEED.week_days(3), (date(2026, 11, 2), date(2026, 11, 8)))
 
     def test_offline_reads_only_the_saved_copies(self):
