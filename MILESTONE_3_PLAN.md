@@ -309,3 +309,8 @@ warns about any of its seasons' unpaid games.
 3. **OK 2, Justin's call:** add NBA and NHL to his new live league with `add_league_season` (secret key only). It
    changes that league's game: same cash, more athletes to buy. Needs the league's name or id. If unanswered, his
    league stays NFL only and the universal market carries all three.
+
+**2026-12-01 (later): merged `main` again (`0e40723`: Profile tab, Dark / Light / Match my phone, bigger NFL list on live)**
+as `2eceecf`. `listed_nfl_2026.csv` is main's; the NBA and NHL lists still avoid all 252 NFL tickers (rebuilt,
+unchanged). Offline 134 of 134; browser flows on the test copy 34 of 34 (B11 on 010's key). Step 7 must bump the
+`?v=` tags in `index.html`, since this branch's `app.js` differs from what `20261201c` serves.
