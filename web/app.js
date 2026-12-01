@@ -7,6 +7,11 @@ const cents = c => money(c / 100);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const cls = x => x > 0 ? "up" : x < 0 ? "down" : "dim";
 const help = sec => `<a class="help" href="#/rules/${sec}" title="How this works">?</a>`;
+// Initials in a circle, tinted by team (or by name for players), so lists scan at a glance.
+const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const initials = n => String(n || "?").replace(/[^A-Za-z' -]/g, "").split(/[ -]+/).filter(Boolean).map(w => w[0]).slice(0, 2).join("").toUpperCase() || "?";
+const av = (name, key, size = "") => `<span class="av ${size}" style="--h:${hue(key || name)}" aria-hidden="true">${esc(initials(name))}</span>`;
+const LOGO = `<svg width="30" height="30" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12 6 8l3 3 5-6"/><path d="M10 5h4v4"/></svg>`;
 const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 let token = 0, pollTimer = null, user = null, league = null;   // league: the market row being viewed
 const names = {};   // member id -> display name, per league
@@ -52,7 +57,9 @@ const needLeague = () => `<div class="card">Join or create a league first. <a hr
 
 // ---- Sign in
 function signin() {
-  view.innerHTML = `<div class="card"><h2 style="margin-top:0">Sign in</h2>
+  view.innerHTML = `<div class="auth"><div class="mark">${LOGO}</div><h1>Sports Stocks</h1>
+    <p>Athletes are stocks. Their stats pay you dividends. Play money only.</p></div>
+    <div class="card"><h2 style="margin-top:0">Sign in</h2>
     <p class="dim small">Enter your email. We'll email you a sign-in code.</p>
     <input type="email" id="em" placeholder="you@example.com" autocomplete="email" inputmode="email">
     <button class="go" id="send">Send code</button><div id="out"></div></div>`;
@@ -61,7 +68,7 @@ function signin() {
     $("#send").disabled = true;
     const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
     if (error) { $("#out").innerHTML = fail(error); $("#send").disabled = false; return; }
-    view.innerHTML = `<div class="card"><h2 style="margin-top:0">Check your email</h2>
+    view.innerHTML = `<div class="auth"><div class="mark">${LOGO}</div></div><div class="card"><h2 style="margin-top:0">Check your email</h2>
       <p class="dim small">We sent a code to ${esc(email)}.</p>
       <input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="6-digit code from the email">
       <button class="go" id="ok">Sign in</button><button class="link" id="back">Use a different email</button><div id="out"></div></div>`;
@@ -141,7 +148,7 @@ async function market() {
   const mine = Object.fromEntries(acct.holdings.map(h => [h.athlete_id, h.shares]));
   const quote = Object.fromEntries(rows.map(r => [r.athlete_id, r]));
   const price = c => c == null ? "none" : cents(c);
-  const quoted = a => { const r = quote[a.id]; return r ? `<span class="sub">Bid ${price(r.best_bid_cents)} · Offer ${price(r.best_ask_cents)} · Last ${price(r.last_cents)}${r.mm_out ? " · market maker out" : ""}</span>` : ""; };
+  const quoted = a => { const r = quote[a.id]; return r ? `<span class="sub">Bid <b>${price(r.best_bid_cents)}</b> · Offer <b>${price(r.best_ask_cents)}</b> · Last <b>${price(r.last_cents)}</b>${r.mm_out ? " · market maker out" : ""}</span>` : ""; };
   // Sport chips appear only when the league trades more than one sport; each sport has its own position chips.
   const sports = SPORTS.filter(s => list.some(a => a.sport === s));
   const st = market.state ||= { sport: "All", pos: "All", q: "" };
@@ -166,10 +173,12 @@ async function market() {
     const shown = list.filter(a => (st.sport === "All" || a.sport === st.sport) &&
       (st.pos === "All" || (st.pos === "Mine" ? mine[a.id] : a.pos === st.pos)) &&
       (!s || (a.name + " " + a.team + " " + a.ticker).toLowerCase().includes(s))).sort((a, b) => b.fair_value - a.fair_value);
-    $("#list").innerHTML = (shown.length ? `<p class="dim small" style="margin:4px 2px">${shown.length} athlete${shown.length === 1 ? "" : "s"}</p>` : "") + shown.map(a => `
-      <a class="row" href="#/athlete/${a.ticker}"><span class="t">${esc(a.name)} <span class="dim small">${a.ticker}</span></span>
-        <span class="num">${money(a.fair_value)}</span><span></span>
-        <span class="sub">${sports.length > 1 ? a.sport + " · " : ""}${a.team} · ${a.pos} · fair value${mine[a.id] ? ` · <b>you hold ${mine[a.id]}</b>` : ""}</span>${quoted(a)}</a>`).join("") || `<p class="dim">No athletes match.</p>`;
+    $("#list").innerHTML = (shown.length ? `<p class="dim small count">${shown.length} athlete${shown.length === 1 ? "" : "s"}</p>` : "") +
+      (shown.length ? `<div class="card" style="padding:4px 14px">` + shown.map(a => `
+      <a class="row" href="#/athlete/${a.ticker}">${av(a.name, a.team)}<span class="t">${esc(a.name)}</span>
+        <span class="num px">${money(a.fair_value)}</span>
+        <span class="meta">${sports.length > 1 ? a.sport + " · " : ""}${a.ticker} · ${a.team} · ${a.pos}${mine[a.id] ? ` <span class="pill hold">You hold ${mine[a.id]}</span>` : ""}</span>
+        <span class="pxl">fair value</span>${quoted(a)}</a>`).join("") + `</div>` : `<p class="dim">No athletes match.</p>`);
   };
   $("#q").oninput = e => { st.q = e.target.value; draw(); };
   if ($("#sport")) $("#sport").onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; st.sport = b.dataset.s;
@@ -193,10 +202,18 @@ function fit(el, draw) {
   go(); if (window.ResizeObserver) new ResizeObserver(go).observe(el);
   if (!w) draw();
 }
-function chartBox(el) { return { w: Math.max(260, Math.round(el.clientWidth)), h: 150, l: 46, r: 10, t: 10, b: 22 }; }
+function chartBox(el) { return { w: Math.max(260, Math.round(el.clientWidth)), h: 170, l: 46, r: 10, t: 12, b: 22 }; }
 function yTicks(lo, hi, fmt, B, y) {
-  return [lo, (lo + hi) / 2, hi].map(v => `<line x1="${B.l}" x2="${B.w - B.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>
+  return [lo, (lo + hi) / 2, hi].map(v => `<line x1="${B.l}" x2="${B.w - B.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-dasharray="2 4"/>
     <text x="${B.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--dim)">${fmt(v)}</text>`).join("");
+}
+// A line chart's stroke and the soft fill under it, green when it ends higher than it started and red when lower.
+let gradN = 0;
+function trendLine(path, x0, x1, base, rising) {
+  const id = "g" + (++gradN), c = rising ? "var(--up)" : "var(--down)";
+  return `<defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".28"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>
+    <path d="${path}L${x1.toFixed(1)},${base}L${x0.toFixed(1)},${base}Z" fill="url(#${id})"/>
+    <path d="${path}" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
 }
 // Hover or touch anywhere on the plot: a guide line jumps to the nearest point and the readout names it.
 function bindHover(svg, xs, show, guide) {
@@ -225,11 +242,11 @@ function priceChart(el, readout, vals, trades) {
     ${yTicks(lo, hi, v => money(v), B, y)}
     <text x="${B.l}" y="${B.h - 5}" font-size="11" fill="var(--dim)">${day(new Date(t0).toISOString().slice(0, 10))}</text>
     <text x="${B.w - B.r}" y="${B.h - 5}" font-size="11" fill="var(--dim)" text-anchor="end">${day(new Date(t1).toISOString().slice(0, 10))}</text>
-    ${tds.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="4" fill="var(--dim)" stroke="var(--card)" stroke-width="2" opacity=".8"/>`).join("")}
-    ${pts.length > 1 ? `<path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>` : ""}
-    ${pts.length === 1 ? `<circle cx="${x(pts[0].t)}" cy="${y(pts[0].v)}" r="4" fill="var(--accent)"/>` : ""}
+    ${pts.length > 1 ? trendLine(line, x(pts[0].t), x(pts[pts.length - 1].t), B.h - B.b, pts[pts.length - 1].v >= pts[0].v) : ""}
+    ${tds.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--card)" stroke-width="2" opacity=".9"/>`).join("")}
+    ${pts.length === 1 ? `<circle cx="${x(pts[0].t)}" cy="${y(pts[0].v)}" r="4" fill="var(--up)"/>` : ""}
     <line class="guide" y1="${B.t}" y2="${B.h - B.b}" stroke="var(--dim)" stroke-dasharray="3 3" style="display:none"/>
-    <circle class="spot" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2" style="display:none"/></svg>`;
+    <circle class="spot" r="5.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2.5" style="display:none"/></svg>`;
   if (!pts.length) return;
   const svg = el.firstElementChild, spot = svg.querySelector(".spot"), xs = pts.map(p => x(p.t));
   const show = i => {
@@ -283,15 +300,16 @@ async function loadHistory(a, my) {
   if (!vals.length && !trades.length) pr.innerHTML = `<span class="dim">No price history yet. It starts after the first overnight update.</span>`;
   else {
     const wk = vals.filter(v => v.day <= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)).pop();
-    const lastTrade = trades[0];
-    pr.innerHTML = `<div class="kv small">
+    const lastTrade = trades[0], prev = vals[vals.length - 2];
+    if (prev && $("#hchg")) $("#hchg").innerHTML = `<span class="pill ${cls(last.fair_value - prev.fair_value)}">${last.fair_value >= prev.fair_value ? "▲" : "▼"} ${money(Math.abs(last.fair_value - prev.fair_value))} (${pct(last.fair_value / prev.fair_value - 1)})</span><span class="dim small">since ${day(prev.day)}</span>`;
+    pr.innerHTML = `<div id="phc"></div><div id="phr" class="small" style="min-height:20px"></div>
+      <div class="kv small" style="margin-top:10px">
         ${first ? `<span>Fair value, ${day(first.day)} → now</span><span class="num">${money(first.fair_value)} → <b>${money(last.fair_value)}</b>
           <span class="${cls(last.fair_value - first.fair_value)}">${pct(last.fair_value / first.fair_value - 1)}</span></span>` : ""}
         ${wk && wk !== last ? `<span>Last 7 days</span><span class="num ${cls(last.fair_value - wk.fair_value)}">${pct(last.fair_value / wk.fair_value - 1)}</span>` : ""}
         ${vals.length ? `<span>Range</span><span class="num">${money(Math.min(...vals.map(v => v.fair_value)))} to ${money(Math.max(...vals.map(v => v.fair_value)))}</span>` : ""}
         <span>Trades in this league</span><span class="num">${trades.length}${trades.length === 300 ? "+" : ""}${lastTrade ? ` · last ${cents(lastTrade.cents / lastTrade.shares)}` : ""}</span></div>
-      <div id="phc" style="margin-top:8px"></div><div id="phr" class="small" style="min-height:20px"></div>
-      <div class="dim small"><span style="color:var(--accent)">━</span> fair value each day &nbsp; <span>●</span> a trade in this league (price per share)</div>`;
+      <div class="dim small" style="margin-top:8px">${help("prices")}Line: fair value each day &nbsp; <span style="color:var(--accent)">●</span> a trade in this league (price per share)</div>`;
     const asc = trades.slice().reverse();
     fit($("#phc"), () => priceChart($("#phc"), $("#phr"), vals, asc));
   }
@@ -365,26 +383,28 @@ async function athlete(ticker) {
   let side = "buy", kind = "market", seq = 0, preview = null;
   view.innerHTML = `
     <a class="back" href="#/market">‹ Market</a>
-    <div class="card"><div class="big">${esc(a.name)}</div><div class="dim">${a.ticker} · ${a.team} · ${a.pos}</div>
-      <div id="mm" class="small" style="margin-top:8px"></div><div id="last" class="small dim"></div></div>
-    <div class="card"><b>Order book</b> ${help("trading")}<div id="book" class="book small" style="margin-top:6px"></div></div>
+    <div class="hero"><div class="top">${av(a.name, a.team, "lg")}<div><div class="tick">${a.ticker} · ${a.team} · ${a.pos}</div><h1>${esc(a.name)}</h1></div></div>
+      <div class="big">${money(a.fair_value)}</div><div class="chg"><span class="label">Fair value</span><span id="hchg"></span></div></div>
+    <div class="card" id="ph"><span class="dim small">Loading…</span></div>
     <div class="card" id="trade">
       <div class="seg"><button class="chip on" data-s="buy">Buy</button><button class="chip" data-s="sell">Sell</button></div>
       <div class="seg"><button class="chip on" data-k="market">Market</button><button class="chip" data-k="limit">Limit</button></div>
       <div class="bar"><input type="number" id="n" min="1" step="1" inputmode="numeric" placeholder="Shares" style="flex:1">
         <input type="number" id="lp" min="0.01" step="0.01" inputmode="decimal" placeholder="Limit price $" style="flex:1;display:none"></div>
       <div id="pv" class="kv small" style="min-height:60px"></div><div id="out"></div>
-      <button class="go" id="go" disabled>Buy</button></div>
+      <button class="go buy" id="go" disabled>Buy</button>
+      <div id="mm" class="small dim" style="margin-top:12px"></div><div id="last" class="small dim"></div></div>
+    <h2>Order book ${help("trading")}</h2><div class="card"><div id="book" class="book small"></div></div>
     <h2>Next 7 days ${help("dividends")}</h2><div class="card" id="ol"><span class="dim small">Loading…</span></div>
-    <h2>Price history ${help("prices")}</h2><div class="card" id="ph"><span class="dim small">Loading…</span></div>
     <h2>Dividends ${help("dividends")}</h2><div class="card" id="dh"><span class="dim small">Loading…</span></div>
     <h2>Your open orders here</h2><div class="card" id="mine"></div>
     <h2>Recent trades</h2><div class="card" id="trades"></div>`;
   const n = $("#n"), lp = $("#lp"), go = $("#go"), pv = $("#pv"), out = $("#out");
   const loadBook = async () => {
     const b = await rpc("order_book", { p_market: league.id, p_athlete: a.id }); if (my !== token) return;
-    const lines = (arr, c) => arr.map(l => `<div class="${c}">${cents(l.price)} × ${l.shares}${l.asleep > 0 ? ` <span class="dim">(${l.asleep} asleep)</span>` : ""}</div>`).join("") || `<div class="dim">none</div>`;
-    $("#book").innerHTML = `<div><div class="dim">Bids (buyers)</div>${lines(b.bids, "bid")}</div><div><div class="dim">Offers (sellers)</div>${lines(b.asks, "ask")}</div>`;
+    const most = Math.max(1, ...b.bids.map(l => l.shares), ...b.asks.map(l => l.shares));
+    const lines = (arr, c) => arr.map(l => `<div class="lvl ${c}" style="--w:${Math.round(l.shares / most * 100)}%"><span>${cents(l.price)}</span><span class="sh">× ${l.shares}</span>${l.asleep > 0 ? `<span class="zz dim">${l.asleep} asleep</span>` : ""}</div>`).join("") || `<div class="dim" style="padding:6px 8px">none</div>`;
+    $("#book").innerHTML = `<div><div class="label">Bids (buyers)</div>${lines(b.bids, "bid")}</div><div><div class="label">Offers (sellers)</div>${lines(b.asks, "ask")}</div>`;
     const m = b.market_maker;
     $("#mm").innerHTML = m.out ? `Market maker: <b>out while his team plays</b>. Fair value ${money(m.fair_value)}.` :
       `Market maker: sells from <b>${cents(m.sells_from_cents)}</b>${m.buys_from_cents != null ? `, buys from <b>${cents(m.buys_from_cents)}</b>` : ", has none to sell back"}.`;
@@ -432,7 +452,8 @@ async function athlete(ticker) {
   $("#trade").onclick = e => {
     const d = e.target.dataset;
     if (d.s || d.k) {
-      side = d.s || side; kind = d.k || kind; go.textContent = side === "buy" ? "Buy" : "Sell"; go.classList.toggle("sell", side === "sell");
+      side = d.s || side; kind = d.k || kind; go.textContent = side === "buy" ? "Buy" : "Sell";
+      go.classList.toggle("sell", side === "sell"); go.classList.toggle("buy", side === "buy");
       $("#trade").querySelectorAll("[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === side));
       $("#trade").querySelectorAll("[data-k]").forEach(b => b.classList.toggle("on", b.dataset.k === kind));
       lp.style.display = kind === "limit" ? "" : "none"; refresh();
@@ -457,16 +478,17 @@ async function portfolio() {
   const sellNow = acct.sell_now_cents, gap = sellNow - worth;
   const athleteOf = h => by[h.athlete_id] || { ticker: "?", name: h.athlete_id, team: "" };
   view.innerHTML = `
-    <div class="card"><div class="dim small">Net worth (shares at fair value) ${help("winning")}</div><div class="big">${cents(worth)}</div>
-      <div class="${cls(gain)}">${gain >= 0 ? "+" : ""}${cents(gain)} since the start (${cents(start)})</div>
-      <div class="kv small" style="margin-top:8px"><span>Cash</span><span class="num">${cents(acct.cash_cents)}</span>
-        <span>Shares at fair value</span><span class="num">${cents(acct.holdings_cents)}</span>
-        <span>If you sold everything now</span><span class="num">${cents(sellNow)}${acct.holdings.length ? ` <span class="dim">(${cents(gap)})</span>` : ""}</span>
-        <span>Set aside for waiting orders</span><span class="num">${cents(acct.set_aside_cents)}</span>
-        <span>Free to spend</span><span class="num">${cents(acct.free_cents)}</span></div></div>
-    <h2>Account value</h2><div class="card" id="hist"><span class="dim small">Loading…</span></div>
+    <div class="hero"><div class="label">Net worth ${help("winning")}</div><div class="big" style="margin-top:4px">${cents(worth)}</div>
+      <div class="chg"><span class="pill ${cls(gain)}">${gain > 0 ? "▲" : gain < 0 ? "▼" : ""} ${cents(Math.abs(gain))} (${pct(gain / start)})</span><span class="dim small">since the start (${cents(start)})</span></div></div>
+    <div class="card" id="hist"><span class="dim small">Loading…</span></div>
+    <div class="tiles">
+      <div class="tile"><span class="label">Cash</span><b>${cents(acct.cash_cents)}</b></div>
+      <div class="tile"><span class="label">Free to spend</span><b>${cents(acct.free_cents)}</b></div>
+      <div class="tile"><span class="label">Shares at fair value</span><b>${cents(acct.holdings_cents)}</b></div>
+      <div class="tile"><span class="label">Set aside for waiting orders</span><b>${cents(acct.set_aside_cents)}</b></div>
+      <div class="tile wide"><span class="label">If you sold everything now</span><span class="num"><b style="display:inline">${cents(sellNow)}</b>${acct.holdings.length ? ` <span class="dim small">(${cents(gap)})</span>` : ""}</span></div></div>
     <h2>Holdings</h2><div class="card">${acct.holdings.length ? `<table><tr><th>Athlete</th><th class="num">Shares</th><th class="num">Fair value</th><th class="num">Sell now</th></tr>
-      ${acct.holdings.map(h => { const a = athleteOf(h); return `<tr><td><a href="#/athlete/${a.ticker}">${esc(a.name)}</a><div class="dim small">${a.ticker} · ${a.team}</div></td>
+      ${acct.holdings.map(h => { const a = athleteOf(h); return `<tr><td><div class="who">${av(a.name, a.team, "sm")}<div><a href="#/athlete/${a.ticker}">${esc(a.name)}</a><div class="dim small">${a.ticker} · ${a.team}</div></div></div></td>
         <td class="num">${h.shares}${h.set_aside ? `<div class="dim small">${h.set_aside} for sale</div>` : ""}</td><td class="num">${cents(h.value_cents)}</td>
         <td class="num dim">${cents(h.sell_cents)}</td></tr>`; }).join("")}</table>
       <div class="dim small" style="margin-top:6px">Sell now: what the market maker would pay for all your shares of that athlete at once, after the spread and the drop a big sale causes.</div>` : `<span class="dim">Nothing yet. Pick an athlete on the Market screen.</span>`}</div>
@@ -482,12 +504,12 @@ function accountHistory(rows, start) {
   if (rows.length < 2) { el.innerHTML = `<span class="dim small">Your chart starts tomorrow: one point a day, after each overnight update.</span>`; return; }
   const first = rows[0], last = rows[rows.length - 1], hi7 = rows[Math.max(0, rows.length - 8)];
   const best = rows.reduce((b, r) => r.value_cents > b.value_cents ? r : b);
-  el.innerHTML = `<div class="kv small">
+  el.innerHTML = `<div id="hc"></div><div id="hr" class="small" style="min-height:20px"></div>
+    <div class="kv small" style="margin-top:10px">
       <span>${day(first.day)} → today</span><span class="num">${cents(first.value_cents)} → <b>${cents(last.value_cents)}</b> <span class="${cls(last.value_cents - first.value_cents)}">${pct(last.value_cents / first.value_cents - 1)}</span></span>
       ${rows.length > 7 ? `<span>Last 7 days</span><span class="num ${cls(last.value_cents - hi7.value_cents)}">${pct(last.value_cents / hi7.value_cents - 1)}</span>` : ""}
       <span>Best day</span><span class="num">${cents(best.value_cents)} (${day(best.day)})</span></div>
-    <div id="hc" style="margin-top:8px"></div><div id="hr" class="small" style="min-height:20px"></div>
-    <div class="dim small"><span style="color:var(--accent)">━</span> account value &nbsp; <span>┅</span> starting cash</div>`;
+    <div class="dim small" style="margin-top:8px">Line: account value &nbsp; <span>┅</span> starting cash</div>`;
   fit($("#hc"), () => valueChart($("#hc"), $("#hr"), rows, start));
 }
 function valueChart(el, readout, rows, start) {
@@ -504,9 +526,9 @@ function valueChart(el, readout, rows, start) {
     <line x1="${B.l}" x2="${B.w - B.r}" y1="${y(start / 100)}" y2="${y(start / 100)}" stroke="var(--dim)" stroke-dasharray="4 4"/>
     <text x="${B.l}" y="${B.h - 5}" font-size="11" fill="var(--dim)">${day(rows[0].day)}</text>
     <text x="${B.w - B.r}" y="${B.h - 5}" font-size="11" fill="var(--dim)" text-anchor="end">${day(rows[n - 1].day)}</text>
-    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+    ${trendLine(line, x(0), x(n - 1), B.h - B.b, vals[n - 1] >= start / 100)}
     <line class="guide" y1="${B.t}" y2="${B.h - B.b}" stroke="var(--dim)" stroke-dasharray="3 3" style="display:none"/>
-    <circle class="spot" r="5" fill="var(--accent)" stroke="var(--card)" stroke-width="2" style="display:none"/></svg>`;
+    <circle class="spot" r="5.5" fill="var(--ink)" stroke="var(--card)" stroke-width="2.5" style="display:none"/></svg>`;
   const svg = el.firstElementChild, spot = svg.querySelector(".spot"), xs = rows.map((_, i) => x(i));
   const show = i => {
     const r = rows[i], prev = rows[i - 1];
@@ -526,9 +548,9 @@ async function leaguePage(arg) {
   const meId = acct.member_id;
   const week = iso => Math.max(1, Math.ceil((new Date(iso) - new Date(league.starts_on + "T00:00:00")) / 6048e5));
   const st = r => r.starting_cents || league.starting_cents;
-  view.innerHTML = `<div class="dim small">${esc(league.name)} · ${dates(league)}${isUniversal(league) ? ` · ${lb.length} players` : ` · code ${league.join_code}`}</div>
+  view.innerHTML = `<div class="hero"><h1>${esc(league.name)}</h1><div class="dim small" style="margin-top:4px">${dates(league)}${isUniversal(league) ? ` · ${lb.length} players` : ` · code <b>${league.join_code}</b>`}</div></div>
     <div class="card"><table><tr><th>#</th><th>Player</th><th class="num">Net worth ${help("winning")}</th></tr>
-    ${lb.map((r, i) => `<tr${r.member_id === meId ? ' class="me"' : ""}><td>${i + 1}</td><td><a href="#/league/${r.member_id}">${esc(r.display_name)}</a>${week(r.joined_at) > 1 ? `<div class="dim small">joined week ${week(r.joined_at)}</div>` : ""}</td>
+    ${lb.map((r, i) => `<tr${r.member_id === meId ? ' class="me"' : ""}><td><span class="rank${i < 3 ? " r" + (i + 1) : ""}">${i + 1}</span></td><td><div class="who">${av(r.display_name, r.member_id, "sm")}<div><a href="#/league/${r.member_id}">${esc(r.display_name)}</a>${week(r.joined_at) > 1 ? `<div class="dim small">joined week ${week(r.joined_at)}</div>` : ""}</div></div></td>
       <td class="num">${cents(r.net_worth_cents)}<div class="dim small ${cls(r.net_worth_cents - st(r))}">${r.net_worth_cents >= st(r) ? "+" : ""}${cents(r.net_worth_cents - st(r))}</div>
         ${r.sell_now_cents != null && r.sell_now_cents !== r.net_worth_cents ? `<div class="dim small">sell now ${cents(r.sell_now_cents)}</div>` : ""}</td></tr>`).join("")}</table></div>`;
 }
@@ -537,28 +559,35 @@ async function player(id, my) {
   if (my !== token) return;
   const by = Object.fromEntries(list.map(a => [a.id, a])), held = {};
   ts.forEach(t => held[t.athlete_id] = (held[t.athlete_id] || 0) + (t.buyer_id === id ? t.shares : -t.shares));
-  view.innerHTML = `<a class="back" href="#/league">‹ League</a><h2 style="margin-top:0">${esc(names[id]?.display_name || "Player")}</h2>
+  view.innerHTML = `<a class="back" href="#/league">‹ League</a><h2 style="margin-top:4px;font-size:24px">${av(names[id]?.display_name || "Player", id)} ${esc(names[id]?.display_name || "Player")}</h2>
     <div class="card"><b>Holdings</b>${Object.entries(held).filter(([, s]) => s > 0).map(([a, s]) => `<div class="kv small"><span>${esc(by[a].name)} <span class="dim">${by[a].ticker}</span></span><span class="num">${s} sh</span></div>`).join("") || `<div class="dim">None.</div>`}</div>
     <div class="card"><b>Recent trades</b>${ts.slice(0, 15).map(t => `<div class="small">${new Date(t.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}: ${t.buyer_id === id ? "bought" : "sold"} ${t.shares} ${by[t.athlete_id].ticker} for ${cents(t.cents)}</div>`).join("") || `<div class="dim">None.</div>`}</div>`;
 }
 
-// ---- Morning report
+// ---- Morning report: the whole NFL week (Tuesday to Monday), so a quiet Monday night doesn't hide Sunday's dividends
+const weekStart = iso => {   // the Tuesday on or before an Eastern day (YYYY-MM-DD)
+  const t = new Date(iso + "T12:00:00Z");
+  t.setUTCDate(t.getUTCDate() - (t.getUTCDay() + 5) % 7);
+  return t.toISOString().slice(0, 10);
+};
+
 async function report() {
   const my = ++token;
   await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
-  // One report per sport and day (db/migrations/010); "*" so this also reads reports written before season_id existed.
-  const latest = await q(sb.from("reports").select("day").eq("market_id", league.id).order("day", { ascending: false }).limit(1)); if (my !== token) return;
-  if (!latest.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
-  const rows = await q(sb.from("reports").select("*").eq("market_id", league.id).eq("day", latest[0].day)); if (my !== token) return;
-  rows.sort((a, b) => String(a.season_id || "").localeCompare(String(b.season_id || "")));
-  const list = await loadAthletes(); if (my !== token) return;
-  view.innerHTML = rows.map(x => sportReport(x.day, x.body, rows.length > 1 ? sportOf(x.season_id) : "")).join("") +
-    `<div class="helpline dim">What happens overnight: <a href="#/rules/day">a day in the game</a></div>`;
-}
-
-function sportReport(d, r, sport) {
+  // One report per sport and day since db/migrations/010 ("*" also reads reports written before season_id existed).
+  const recent = await q(sb.from("reports").select("*").eq("market_id", league.id).order("day", { ascending: false }).order("made_at", { ascending: false }).limit(30)); if (my !== token) return;
+  if (!recent.length) { view.innerHTML = `<div class="card dim">No report yet. The first one arrives the morning after the first games.</div>`; return; }
+  const from = weekStart(recent[0].day), rows = recent.filter(x => x.day >= from);
+  const several = new Set(rows.map(x => x.season_id || "")).size > 1;
   const mover = m => `<tr><td>${esc(m.name)} <span class="dim small">${m.ticker}</span></td><td class="num">${money(m.before)} → ${money(m.after)}</td><td class="num ${cls(m.change)}">${m.change > 0 ? "+" : ""}${(m.change * 100).toFixed(1)}%</td></tr>`;
-  return `<h2 style="margin-top:0">${sport ? esc(sport) + " report" : "Report"} for games on ${day(d)}</h2>
+  // The week: dividends added up over every day and sport, net worth from the newest report (the last one written).
+  const paid = {};
+  rows.forEach(x => (x.body.players || []).forEach(p => { paid[p.display_name] = (paid[p.display_name] || 0) + (p.dividend_cents || 0); }));
+  const days = [...new Set(rows.map(x => x.day))];
+  const span = days.length > 1 ? `${day(days[days.length - 1])} to ${day(days[0])}` : day(days[0]);
+  const week = `<div class="card"><b>This week so far (games ${span})</b><table>${(rows[0].body.players || []).map(p => `<tr><td>${esc(p.display_name)}</td><td class="num dim">+${cents(paid[p.display_name] || 0)} dividends</td><td class="num">${cents(p.net_worth_cents)}</td></tr>`).join("")}</table></div>`;
+  const ordered = [...rows].sort((a, b) => b.day.localeCompare(a.day) || String(a.season_id || "").localeCompare(String(b.season_id || "")));
+  const oneDay = ({ day: d, body: r, season_id: sid }) => `<h3>${several && sid ? esc(sportOf(sid)) + ": games" : "Games"} on ${day(d)}</h3>
     ${r.games?.length ? `<div class="card small">${r.games.map(esc).join("<br>")}</div>` : ""}
     <div class="card"><b>Players</b><table>${(r.players || []).map(p => `<tr><td>${esc(p.display_name)}</td><td class="num dim">+${cents(p.dividend_cents)} dividends</td><td class="num">${cents(p.net_worth_cents)}</td></tr>`).join("")}</table></div>
     ${(r.overnight_fills || []).length ? `<div class="card"><b>Filled overnight</b>${r.overnight_fills.map(f => `<div class="small">${esc(f.display_name)}'s ${f.side === "buy" ? "buy" : "sale"} of ${f.shares} ${esc(f.ticker)}${f.kind === "limit" ? ` at ${cents(f.limit_cents)}` : ""} filled at ${cents(f.cents / f.shares)} overnight</div>`).join("")}</div>` : ""}
@@ -566,6 +595,8 @@ function sportReport(d, r, sport) {
     ${(r.gainers || []).length ? `<div class="card"><b>Biggest rises</b><table>${r.gainers.map(mover).join("")}</table></div><div class="card"><b>Biggest falls</b><table>${(r.losers || []).map(mover).join("")}</table></div>` : ""}
     ${(r.busiest || []).length ? `<div class="card"><b>Busiest stocks</b>${r.busiest.map(b => `<div class="small">${esc(b.name)} ${b.ticker}: ${b.shares} shares in ${b.trades} trades</div>`).join("")}</div>` : ""}
     ${(r.group_checks || []).length ? `<div class="card"><b>Weekly group re-check</b>${r.group_checks.map(c => `<div class="small">${esc(c.group)}: paid ${c.ratio == null ? "n/a" : Math.round(c.ratio * 100) + "%"} of promise</div>`).join("")}</div>` : ""}`;
+  view.innerHTML = `<h2 style="margin-top:0">This week's reports</h2>${week}${ordered.map(oneDay).join("")}
+    <div class="helpline dim">What happens overnight: <a href="#/rules/day">a day in the game</a></div>`;
 }
 
 // ---- How it works (same page as web/rules.html)
@@ -596,6 +627,7 @@ async function banner() {
 
 function route() {
   clearInterval(pollTimer);
+  document.body.classList.toggle("out", !user);   // no tab bar until signed in
   if (!user) { document.querySelectorAll("nav a").forEach(a => a.classList.remove("on")); return signin(); }
   const [, tab, arg] = (location.hash || "#/market").split("/");
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.tab === (tab === "athlete" ? "market" : tab)));

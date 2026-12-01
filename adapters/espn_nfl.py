@@ -4,6 +4,7 @@ It turns ESPN's schedule and box scores into plain records the rest of the game 
     game:      {"id", "week", "kickoff" (UTC ISO), "home", "away", "final"}
     stat line: {"athlete_id", "name", "team", "pass_yd", "pass_td", "int", "rush_yd", "rush_td", "rec", "rec_yd",
                 "rec_td", "two_pt", "ret_td", "fum_lost"}
+    rosters:   {athlete_id: [team, ...]}, where each player is today (team_rosters)
 The feed is public but unofficial. If ESPN changes it, fix it here.
 
 Downloads are cached in data/espn_nfl_2026/: finished games are kept for good (gzipped), schedules for unfinished
@@ -221,6 +222,59 @@ def parse_game(raw):
 
     return {"game_id": game_id, "kickoff": comp["date"], "final": final, "teams": teams, "lines": lines,
             "problems": problems}
+
+
+# ---- Rosters
+
+def team_rosters(offline=False):
+    """Where every NFL player is right now: {athlete_id: [team, ...]} from each team's current roster (injured reserve
+    and suspended lists included). A player on no roster (a free agent) isn't in it; one on two rosters lists both.
+    Always downloaded, never cached; offline there are no rosters (None). 33 small downloads."""
+    if offline:
+        return None
+    teams = parse_teams(_get(f"{SITE}/teams"))
+    return parse_rosters({abbr: _get(f"{SITE}/teams/{tid}/roster") for tid, abbr in teams})
+
+
+def parse_teams(raw):
+    """[(ESPN team id, abbreviation)] for the league's 32 teams."""
+    try:
+        teams = [(t["team"]["id"], t["team"]["abbreviation"]) for t in raw["sports"][0]["leagues"][0]["teams"]]
+    except (KeyError, IndexError, TypeError):
+        raise FeedError("The team list came back in a shape we don't know.")
+    if not all(isinstance(i, (str, int)) and not isinstance(i, bool) and str(i) and isinstance(a, str) and a
+               for i, a in teams):
+        raise FeedError("The team list has a team without an id or abbreviation.")
+    teams = [(str(i), a) for i, a in teams]
+    if len({a for _, a in teams}) != len(teams):
+        raise FeedError("The team list names the same team twice.")
+    if len(teams) != 32:
+        raise FeedError(f"The team list has {len(teams)} teams, not 32.")
+    return teams
+
+
+def parse_rosters(raws):
+    """raws: {abbreviation: raw roster}. Checks each roster is this season's, for the team asked for, and full."""
+    where = {}
+    for abbr, raw in raws.items():
+        try:
+            year, got = raw.get("season", {}).get("year"), raw.get("team", {}).get("abbreviation")
+            ids = [a["id"] for group in raw.get("athletes", []) for a in group.get("items", [])]
+        except (AttributeError, KeyError, TypeError):
+            raise FeedError(f"{abbr}'s roster came back in a shape we don't know.")
+        if year != SEASON:
+            raise FeedError(f"{abbr}'s roster came back for a different season.")
+        if got != abbr:
+            raise FeedError(f"Asked for {abbr}'s roster, got {got}'s.")
+        if not all(isinstance(i, (str, int)) and not isinstance(i, bool) and str(i) for i in ids):
+            raise FeedError(f"{abbr}'s roster lists a player without an id.")
+        n = 0
+        for i in ids:
+            where.setdefault(str(i), []).append(abbr)
+            n += 1
+        if n < 40:  # a real NFL roster is 53 plus reserve lists; fewer means a broken download
+            raise FeedError(f"{abbr}'s roster lists only {n} players.")
+    return where
 
 
 def fresh_game_summary(game_id):

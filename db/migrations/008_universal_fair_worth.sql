@@ -128,7 +128,8 @@ create unique index markets_one_universal on public.markets (kind) where kind = 
 -- No end date: 31 Dec 9999 keeps every "between starts_on and ends_on" check working without a special case.
 insert into public.markets (name, join_code, created_by, starts_on, ends_on, seasons, max_players, starting_cents,
                             mm, kind)
-values ('Stat Street Universal', private.new_code(), null, private.eastern_day(now()), date '9999-12-31',
+-- Named 'Stat Street Universal' until 1 Dec 2026; renamed in place on live and test the same day.
+values ('Sports Stocks Universal', private.new_code(), null, private.eastern_day(now()), date '9999-12-31',
         coalesce((select array_agg(id order by id) from public.seasons where sport <> 'TEST'), '{}'), 1000000, 1000000,
         coalesce((select economy -> 'market_maker' from public.seasons where sport <> 'TEST'
                    order by created_at, id limit 1),

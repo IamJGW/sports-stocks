@@ -7,7 +7,8 @@ or none of it. Dividends are worked out here too (nightly.dividend_cents) from e
 time; the database recounts the shares before inserting them, and the robot reads them back and checks them again.
 
 Every run, in order: bring the schedule up to date; each day not yet processed (a day that can't be paid stops the
-run and holds back the days after it); close leagues past their end date; the daily self-check in every league;
+run and holds back the days after it); move traded athletes to their new team (when rosters is on); close leagues
+past their end date; the daily self-check in every league;
 the status row the banner reads. Returns 0 when all is well, 1 when it stopped (the status row and output say why).
 """
 import json
@@ -134,6 +135,19 @@ def read_back(project, rows):
     return problems
 
 
+def push_teams(project, season, conn, rosters, now, log=print):
+    """Move athletes to the team ESPN's rosters list them on today (nightly.sync_teams decides, on the in-memory
+    save), then the same moves in the database. Each move only changes a row still on the old team. Returns the
+    sync_teams result."""
+    result = N.sync_teams(conn, rosters, now)
+    for aid, old, new in result["moved"]:
+        project.update("athletes", {"team": new}, id=f"eq.{season}:{aid}", team=f"eq.{old}")
+    text = N.teams_text(conn, result)
+    if text:
+        log(text)
+    return result
+
+
 def leagues_to_check(project, season, now):
     """Every league trading this season that is open or closed in the last week."""
     since = (now - timedelta(days=7)).isoformat()
@@ -141,8 +155,10 @@ def leagues_to_check(project, season, now):
                                             **{"or": f"(closed_at.is.null,closed_at.gt.{since})"}, order="id")]
 
 
-def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks=range(1, 19)):
-    """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it)."""
+def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks=range(1, 19),
+        rosters=False):
+    """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it). rosters: also read
+    ESPN's rosters and move traded athletes (only for a run at the real time: rosters are today's, not now's)."""
     today = L.eastern_day(now)
     stopped_on = reason = None
     try:
@@ -186,6 +202,13 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             else:
                 log(N.report_text(report) + f"\n\nDividends ${got['dividend_cents'] / 100:,.2f} in {got['reports']} "
                     f"league(s); {got['fills']} order(s) filled overnight.\n")
+        if rosters and hasattr(feed, "team_rosters"):
+            try:
+                where = feed.team_rosters(offline=offline)
+            except feed.FeedError as e:
+                where = None
+                log(f"Teams not checked this run: {e}")
+            push_teams(project, season, conn, where, now, log)
         ended = project.rpc("end_leagues", p_today=today)
         if ended:
             log(f"Leagues ended: {len(ended)}.")
@@ -207,7 +230,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
     return 1 if reason else 0
 
 
-def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None):
+def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None, rosters=False):
     """One run for every sport: each season in turn, each on its own, so a sport that stops (a box score that doesn't
     add up) doesn't hold back the others. feed_for(season) -> (adapter, weeks); default adapters.feeds.for_season.
     Returns 0 when every season ran clean, 1 when any stopped or crashed (its status row says why)."""
@@ -219,7 +242,8 @@ def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_f
             log(f"--- {season}")
         try:
             feed, weeks = feed_for(season)
-            worst = max(worst, run(project, season, feed, now, offline=offline, quiet=quiet, log=log, weeks=weeks))
+            worst = max(worst, run(project, season, feed, now, offline=offline, quiet=quiet, log=log, weeks=weeks,
+                                   rosters=rosters))
         except Exception as e:  # run() has already written the status row; the next sport still gets its turn
             log(f"{season} crashed: {type(e).__name__}: {e}")
             worst = 1

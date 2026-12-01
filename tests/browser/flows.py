@@ -79,6 +79,14 @@ def eastern_ms(hour, minute):
     return int(datetime(d.year, d.month, d.day, hour, minute, tzinfo=L.EASTERN).timestamp() * 1000)
 
 
+
+def wait_book_line(t, price, shares, timeout=20):
+    """Wait for a bid or offer line 'price × shares' in the order book, however the page lays the two out."""
+    key = json.dumps(f"{price}×{shares}")
+    t.wait(f"""[...document.querySelectorAll('#book .bid, #book .ask')].some(e => {{
+             const s = e.textContent.replace(/\\s+/g, ''), k = {key};
+             return s.startsWith(k) && !/\\d/.test(s.charAt(k.length)); }})""", timeout, f"{price} × {shares} in #book")
+
 class Run:
     def __init__(self, target, viewport, base, tab, web):
         self.target, self.viewport, self.base, self.tab, self.web = target, viewport, base, tab, web
@@ -345,7 +353,7 @@ class Run:
         t.click("#go")
         t.wait_text("#out .msg.ok", "Order placed")
         t.wait_text("#mine", f"Sell 2 at {dollars(price)}")
-        t.wait_text("#book", f"{dollars(price)} × 2")
+        wait_book_line(t, dollars(price), 2)
         self.shot("B07", "waiting")
         order = self.db.select("orders", market_id=f"eq.{self.league}", member_id=f"eq.{self.me_id}", status="eq.open")
         check(len(order) == 1, f"Open orders in the database: {order}")
@@ -364,7 +372,7 @@ class Run:
         check(price > mm["buys_from_cents"] + 2, "The market maker's spread is too narrow for this flow.")
         t0 = time.time()
         self.order(self.b, y["id"], "sell", "limit", 10, price)
-        t.wait_text("#book", f"{dollars(price)} × 10", 10)   # no reload: the page's own check of the book
+        wait_book_line(t, dollars(price), 10, 10)   # no reload: the page's own check of the book
         seen = time.time() - t0
         self.shot("B08", "their-order")
         t.fill("#n", "4")
@@ -425,7 +433,7 @@ class Run:
         t.hash("#/league")
         t.wait_text("#view table", "Tester B")
         board = self.b.rpc("leaderboard", p_market=self.league)
-        names = t.eval("[...document.querySelectorAll('#view table a')].map(a => a.innerText.trim())")
+        names = t.eval("[...document.querySelectorAll('#view table a[href^=\"#/league/\"]')].map(a => a.innerText.trim())")
         check(names == [r["display_name"] for r in board], f"Leaderboard order {names}.")
         bm = next(r for r in board if r["display_name"] == "Tester B")
         self.shot("B10", "board")
@@ -439,18 +447,28 @@ class Run:
 
     def b11(self):
         t = self.tab
-        day = (today() - timedelta(days=30)).isoformat()   # before any real report, so the robot's own never collides
-        body = {"day": day, "games": ["AWY at HOM"], "made_at": "2026-10-30T10:00:00Z",
-                "players": [{"member_id": self.me_id, "display_name": self.name, "cash_cents": 9000000,
-                             "dividend_cents": 12345, "net_worth_cents": 10012345}],
-                "overnight_fills": [{"order_id": 1, "display_name": self.name, "side": "buy", "shares": 3,
-                                     "ticker": self.x["ticker"], "kind": "limit", "limit_cents": 4500, "cents": 13200}]}
-        self.db.insert("reports", [{"market_id": self.league, "day": day, "made_at": body["made_at"], "body": body}],
-                       on_conflict="market_id,day", existing="ignore")
+        # A Sunday that pays and the Monday after that doesn't, both before any real report so the robot's own never
+        # collide: the page must show the whole week, not just Monday's empty report (playtest, 9 Nov 2026).
+        base = today() - timedelta(days=30)
+        sunday = base - timedelta(days=(base.weekday() + 1) % 7)
+        monday = sunday + timedelta(days=1)
+        me = {"member_id": self.me_id, "display_name": self.name, "cash_cents": 9000000}
+        sun = {"day": sunday.isoformat(), "games": ["AWY at HOM"], "made_at": "2026-10-30T10:00:00Z",
+               "players": [dict(me, dividend_cents=12345, net_worth_cents=10012345)]}
+        mon = {"day": monday.isoformat(), "games": ["MON at NIT"], "made_at": "2026-10-31T10:00:00Z",
+               "players": [dict(me, dividend_cents=0, net_worth_cents=10020000)],
+               "overnight_fills": [{"order_id": 1, "display_name": self.name, "side": "buy", "shares": 3,
+                                    "ticker": self.x["ticker"], "kind": "limit", "limit_cents": 4500, "cents": 13200}]}
+        self.db.insert("reports", [{"market_id": self.league, "day": b["day"], "made_at": b["made_at"], "body": b}
+                                   for b in (sun, mon)], on_conflict="market_id,day", existing="ignore")
         t.hash("#/report")
         t.wait_text("#view", "Filled overnight")
         t.wait_text("#view", f"{self.name}'s buy of 3 {self.x['ticker']} at $45.00 filled at $44.00 overnight")
-        check("+$123.45" in t.text("#view"), "The dividend line isn't on the report.")
+        text = t.text("#view")
+        check("This week so far" in text and "MON at NIT" in text and "AWY at HOM" in text,
+              "The report doesn't show both days of the week.")
+        check(text.count("+$123.45") == 2, "Sunday's dividend isn't in both the week total and Sunday's report.")
+        check("$100,200.00" in text, "The week's net worth isn't the newest one.")
         self.shot("B11")
 
     def b12(self):

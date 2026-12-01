@@ -600,3 +600,27 @@ matching bug.
 A second, new failure turned up today: `test_online_robot` expected no dividends at all for its own game, but leagues left
 by yesterday's runs still held that athlete at midnight and are still in their dates, so they were rightly paid. The
 check now looks only at this run's leagues, as its other checks already did. Then three full runs in a row: 108 of 108.
+
+### Live switch, Tue 1 Dec 2026 (LIVE_SWITCH_CHECKLIST_2026-12-01.md, on branch `indexes`)
+
+Done by Claude between about 11:00 and 12:50 Eastern, after Justin made a new Supabase access token (the old one
+answered 401). Branch `live-switch`, pushed to `main` as `269d1a6`.
+
+- Pre-checks: robot green every night since 30 Oct apart from 9 Nov, a run GitHub never started (workflow-file glitch,
+  no job ran; the next runs caught up). 30 Nov paid on test at 07:50 UTC ($1,455.87 in 15 leagues). Test project and Mac
+  save match exactly. Full suite on commit 1: 110 run, 1 failure from leftover "Robot test" leagues of the 04:15 run
+  (the check was unscoped there; commit 2 already scopes it; rerun 4 of 4 OK), 1 skip (no save in a throwaway copy).
+- Step 0: commits 1, 2 (008 and its screens), 2b (`715a1a9`, `172b929` as `6c0547b`, `6a90d18`); offline 58 then 74 OK.
+- Step 2: live emptied (owner yes 27 Nov), 001-008 applied, safety check passed. 008 on test, safety check passed.
+  `tests/run.py`: 132, OK, skipped=2 (the team-moves pair).
+- Step 2b: owner OK 1 Dec; `test_online_team_moves` 2 OK on `zz-test`; skip removed.
+- Step 3: `nfl-2026` uploaded to live (120 athletes, 272 games, 4,680 fair values), read back exact; universal market
+  holds it. Robot by hand on live: exit 0, nothing new to pay, `Team change: Daniel Jones (JONES) IND -> ATL.`
+- Step 5: live SMTP smtp.gmail.com:465, rate 30, sender name "Sports Stocks Gaming"; code template set (6 digits).
+- New look (`874b22a`, owner yes 1 Dec) shipped too. Browser flows on it against the test project: first 26 of 34;
+  B07/B08 read the book's exact text, which the new columns split, and B10 counted 008's "?" help link as a player.
+  Flows fixed (`269d1a6`), then 34 of 34.
+- Step 6/8/9: site and robot to live. Pages published; `config.js` on the site points at live; app.js, index.html and
+  style.css match the branch. Robot started by hand on GitHub: green, "Online robot: live project".
+- Step 11: Alpha Test League off `protected_leagues.json` (copy kept as `.before-2026-12-01`).
+- Left for Justin: step 4 (Mac 4:00 job off) and step 10 (new league on live, send the join link).
