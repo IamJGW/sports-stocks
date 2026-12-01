@@ -47,6 +47,9 @@ skipped; it never stops a day's payouts.
   update; the index build should read membership at the update, not live.
 
 ## Rollout (each step needs Justin's OK)
+**Done 1 Dec 2026:** steps 1-3 shipped with the live switch (cherry-picked as `6c0547b` and `6a90d18`, so branch
+`mm-out-team-change` is inside `main` under different hashes); the online check passed 2 of 2 on the test project.
+
 1. Merge this branch's 7 files into the switch branch or `main` after the 1 Dec switch (no migration to number).
 2. Database check: remove the skip line in `tests/test_online_team_moves.py` and run it. It uses the pretend season
    `zz-test`, and `tests/online.py` only reaches the **test** project (the playtest server until 30 Nov; the record
