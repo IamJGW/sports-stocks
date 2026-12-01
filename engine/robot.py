@@ -12,6 +12,7 @@ past their end date; award achievements (a failure is only logged); the daily se
 the status row the banner reads. Returns 0 when all is well, 1 when it stopped (the status row and output say why).
 """
 import json
+import os
 from datetime import timedelta
 
 from . import indexes as I
@@ -139,6 +140,19 @@ def day_rows(project, season, conn, day, parsed, report, indexes=None):
     return rows
 
 
+def index_watch(rows):
+    """Lines flagging any index whose unit value (NAV) left the usual range at this update (config/divisions.json
+    watch_nav). Only a flag: nothing changes and the run goes on. On GitHub each is also a warning on the run's page;
+    the daily games cycle reads the same thing with tools/index_check.py --watch."""
+    out = []
+    for x in (rows.get("report") or {}).get("indexes") or []:
+        if x.get("outside_usual_range"):
+            text = (f"Index watch: {x['ticker']} ({x['name']}) is ${x['nav']:,.2f} a unit, outside the usual "
+                    f"${I.WATCH[0]:,}-${I.WATCH[1]:,}.")
+            out.append(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "") + text)
+    return out
+
+
 def read_back(project, rows):
     """After a day is in: the dividends and payouts stored are exactly the ones sent."""
     games = "in.(" + ",".join(f'"{g}"' for g in rows["games"]) + ")"
@@ -238,6 +252,8 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             problems = read_back(project, rows)
             if problems:
                 raise Stopped(f"{day} is in, but reading it back found: " + "; ".join(problems))
+            for text in index_watch(rows):
+                log(text)
             if quiet:
                 log(f"{day}: {got['games']} games, dividends ${got['dividend_cents'] / 100:,.2f} in "
                     f"{got['reports']} league(s), {got['fills']} overnight fill(s)"

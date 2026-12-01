@@ -25,9 +25,38 @@ class Step(unittest.TestCase):
         nav, divs, w2 = I.step(w, 100.0, {"A": 55.0, "B": 18.0}, {"g1": {"A": 1.0}, "g2": {"B": 0.4}}, ["A", "B"])
         self.assertAlmostEqual(nav, 55 + 2.5 * 18, places=12)            # $100.00
         self.assertEqual(divs, {"g1": 1.0, "g2": 1.0})                     # 1 x $1.00; 2.5 x $0.40
-        self.assertAlmostEqual(w2["A"] * 55, nav / 2, places=12)           # equal weight again
+        self.assertAlmostEqual(w2["A"] * 55, nav / 2, places=12)           # two members: the cap is a half each
         self.assertAlmostEqual(w2["B"] * 18, nav / 2, places=12)
         self.assertAlmostEqual(sum(w2[a] * f for a, f in (("A", 55.0), ("B", 18.0))), nav, places=12)  # reset: no move
+
+    def test_capped_fair_value_shares_by_hand(self):
+        # Fair values 100, 50, 20, 20, 10 (total 200): in proportion 50%, 25%, 10%, 10%, 5%. A is capped at 25%; his
+        # extra 25% goes to the rest in proportion (B 37.5%, so B is capped too); the last 50% splits 20:20:10.
+        sh = I.shares({"A": 100.0, "B": 50.0, "C": 20.0, "D": 20.0, "E": 10.0}, "ABCDE", cap=0.25)
+        for a, want in {"A": 0.25, "B": 0.25, "C": 0.2, "D": 0.2, "E": 0.1}.items():
+            self.assertAlmostEqual(sh[a], want, places=12)
+        nav, _, w = I.step({"A": 0.25}, 100.0, {"A": 100.0, "B": 50.0, "C": 20.0, "D": 20.0, "E": 10.0}, {}, "ABCDE")
+        self.assertAlmostEqual(nav, 25.0, places=12)
+        self.assertAlmostEqual(w["C"], w["D"], places=12)                  # below the cap: same shares per unit
+        self.assertAlmostEqual(w["C"], w["E"], places=12)
+        self.assertAlmostEqual(sum(w[a] * f for a, f in {"A": 100, "B": 50, "C": 20, "D": 20, "E": 10}.items()), nav)
+
+    def test_nobody_over_the_cap_means_plain_fair_value_weights(self):
+        sh = I.shares({a: 10.0 + i for i, a in enumerate("ABCDEFGH")}, "ABCDEFGH")
+        self.assertAlmostEqual(sum(sh.values()), 1.0, places=12)
+        self.assertAlmostEqual(sh["H"] / sh["A"], 17 / 10, places=12)
+
+    def test_too_few_to_cap_is_equal(self):
+        sh = I.shares({"A": 90.0, "B": 10.0, "C": 1.0}, "ABC")
+        self.assertTrue(all(abs(x - 1 / 3) < 1e-12 for x in sh.values()), sh)
+        sh = I.shares({"A": 90.0, "B": 10.0, "C": 1.0, "D": 1.0}, "ABCD")
+        self.assertTrue(all(abs(x - 0.25) < 1e-12 for x in sh.values()))
+
+    def test_drift_flag(self):
+        self.assertEqual(I.WATCH, (25, 400))
+        self.assertFalse(I.out_of_range(100.0))
+        self.assertTrue(I.out_of_range(24.99))
+        self.assertTrue(I.out_of_range(400.01))
 
     def test_total_return_identity(self):
         # NAV after + dividends = NAV before x the members' average total return.
@@ -101,12 +130,14 @@ class AgainstTheSimulation(unittest.TestCase):
         self.assertGreaterEqual(n, 30)
 
     def test_texans_worked_example(self):
-        # INDEXES.md: after the 18 Oct game the unit is $97.17 and paid $1.344; after the 25 Oct game $1.066.
+        # INDEXES.md: after the 18 Oct game the unit is $97.17 and paid $1.344 (four members: the 25% cap is equal
+        # weight). Harrison Jr. joins that night, so from then the cap weighting differs from equal: $95.54 after
+        # 19 Oct (equal weight gave $95.33) and $1.092 from the 25 Oct game (equal: $1.066).
         days = {d: (nav, divs) for d, nav, divs in self.replay({"HOU"})}
         self.assertEqual(round(days["2026-10-18"][0], 2), 97.17)
         self.assertEqual(round(sum(days["2026-10-18"][1].values()), 3), 1.344)
-        self.assertEqual(round(days["2026-10-19"][0], 2), 95.33)
-        self.assertEqual(round(sum(days["2026-10-25"][1].values()), 3), 1.066)
+        self.assertEqual(round(days["2026-10-19"][0], 2), 95.54)
+        self.assertEqual(round(sum(days["2026-10-25"][1].values()), 3), 1.092)
         self.assertEqual(I.unit_dividend_cents(10, sum(days["2026-10-18"][1].values())), 1344)
 
 
@@ -148,9 +179,10 @@ class RobotRows(unittest.TestCase):
                                               "member_id": "p", "shares": 7,
                                               "cents": int(round(7 * per * 100, 6) + 0.5)}])
         self.assertEqual({r["athlete_id"] for r in rows["index_weights"]}, {"nfl-2026:" + a for a in self.mem})
+        want = I.shares(fair, self.mem)
         for r in rows["index_weights"]:
-            self.assertAlmostEqual(r["shares_per_unit"] * fair[r["athlete_id"].split(":", 1)[1]],
-                                   nav / len(self.mem), places=10)
+            a = r["athlete_id"].split(":", 1)[1]
+            self.assertAlmostEqual(r["shares_per_unit"] * fair[a], nav * want[a], places=10)
         self.assertEqual(state[0]["nav"], nav)
         self.assertEqual(lines[0]["members"], len(self.mem))
 
@@ -171,6 +203,10 @@ class Migration(unittest.TestCase):
     def test_index_closes_for_any_game_of_its_season(self):
         body = re.search(r"function private\.mm_out.*?\$\$;", SQL, re.S).group(0)
         self.assertIn("x.index_group is not null or x.team in (g.home, g.away)", body)
+
+    def test_sql_cap_is_the_config_cap(self):
+        sql = open(os.path.join(ROOT, "db", "migrations", "013_index_weights_capped.sql")).read()
+        self.assertIn(f"greatest({I.MAX_WEIGHT}::double precision, 1.0::double precision / m.n)", sql)
 
     def test_payouts_still_need_a_stat_line_unless_an_index(self):
         self.assertIn("create trigger payouts_need_a_line before insert on public.payouts", SQL)

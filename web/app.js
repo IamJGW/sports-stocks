@@ -204,7 +204,7 @@ async function market() {
         <span class="meta">${sports.length > 1 ? x.sport + " · " : ""}${x.ticker} · ${x.members} member${x.members === 1 ? "" : "s"}${x.prev_nav ? ` · <span class="${cls(ch)}">${pct(ch)}</span>` : ""}${mine[x.athlete_id] ? ` <span class="pill hold">You hold ${mine[x.athlete_id]}</span>` : ""}${x.closed ? ` <span class="pill">closed: ${x.sport} games on</span>` : ""}</span>
         <span class="pxl">a unit (NAV)</span>${r && a.id ? quoted(a) : ""}</a>`; };
     const part = (kind, title) => { const xs = shown.filter(x => x.kind === kind); return xs.length ? `<h2>${title}</h2><div class="card" style="padding:4px 14px">${xs.map(row).join("")}</div>` : ""; };
-    $("#list").innerHTML = (shown.length ? `<p class="dim small count">A unit holds the same dollar amount of every listed athlete in the group, reset each morning. It pays their dividends and trades only between games. ${help("indexes")}</p>` : `<p class="dim">No indexes match.</p>`) +
+    $("#list").innerHTML = (shown.length ? `<p class="dim small count">A unit holds every listed athlete in the group, weighted by fair value, with no athlete above 25% of it. It pays their dividends and trades only between games. ${help("indexes")}</p>` : `<p class="dim">No indexes match.</p>`) +
       part("conference", "Conferences") + part("division", "Divisions") + part("team", "Teams");
   };
   $("#q").oninput = e => { st.q = e.target.value; draw(); };
@@ -417,7 +417,7 @@ async function loadMembers(a, my) {
   $("#ol").innerHTML = rows.length ? `<table><tr><th>Athlete</th><th class="num">Shares a unit</th><th class="num">Value</th><th class="num">Weight</th></tr>
     ${rows.map(r => `<tr><td><div class="who">${av(r.a.name, r.a.team, "sm")}<div><a href="#/athlete/${r.a.ticker}">${esc(r.a.name)}</a><div class="dim small">${r.a.ticker} · ${esc(r.a.team)}</div></div></div></td>
       <td class="num">${r.shares_per_unit.toFixed(4)}</td><td class="num">${money(r.value)}</td><td class="num dim">${(r.value / total * 100).toFixed(1)}%</td></tr>`).join("")}</table>
-    <div class="dim small" style="margin-top:6px">${rows.length} member${rows.length === 1 ? "" : "s"}${last.day ? `, set by the ${day(last.day)} update` : ", set when the index was listed"}. Weights drift with fair values during the day and reset to equal at each update; athletes who change teams move index then.</div>`
+    <div class="dim small" style="margin-top:6px">${rows.length} member${rows.length === 1 ? "" : "s"}${last.day ? `, set by the ${day(last.day)} update` : ", set when the index was listed"}. Each member counts in proportion to his fair value, and nobody is more than 25% of a unit (a star's extra goes to the rest). Weights are set again at each overnight update; athletes who change teams move index then.</div>`
     : `<span class="dim small">No members right now: the unit keeps its last value until athletes join.</span>`;
 }
 
@@ -433,7 +433,7 @@ async function athlete(ticker) {
     <a class="back" href="#/market">‹ Market</a>
     <div class="hero"><div class="top">${av(a.name, ix ? a.ticker : a.team, "lg")}<div><div class="tick">${ix ? `${a.ticker} · ${a.sport} · ${KIND[a.pos] || ""} index` : `${a.ticker} · ${a.team} · ${a.pos}`}</div><h1>${esc(label(a))}</h1></div></div>
       <div class="big">${money(a.fair_value)}</div><div class="chg"><span class="label">${ix ? "A unit's value (NAV)" : "Fair value"}</span><span id="hchg"></span></div></div>
-    ${ix ? `<div class="card small" id="ixnote">One unit holds the same dollar amount of every listed ${esc(a.name)} athlete, reset to equal each morning.
+    ${ix ? `<div class="card small" id="ixnote">One unit holds every listed ${esc(a.name)} athlete, weighted by fair value so the stars count more, but no athlete is more than 25% of it. The weights are set again each morning.
       It pays their dividends to whoever holds units at each game's kickoff. Units trade only between games: every ${a.sport} index closes at the first
       kickoff of the day and opens again after the overnight update. ${help("indexes")}</div>` : ""}
     <div class="card" id="ph"><span class="dim small">Loading…</span></div>

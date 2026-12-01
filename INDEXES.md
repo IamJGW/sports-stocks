@@ -8,6 +8,28 @@ This replaces the 13 Nov basket design. **Decided 27 Nov: Justin said yes to all
 **Built 1 Dec 2026** (Justin, 1 Dec: "Can we also add the indexes that we had worked on?"): see "As built" below.
 Simulation: `research/index_fund_sim.py`. Its 27 Nov output is in `research/INDEX_FUND_SIM_RESULTS.md`.
 
+## Weighting changed the same evening: fair value, capped at 25% (013, 1 Dec 2026)
+
+Justin, 1 Dec, after asking whether stars should count more like the S&P: "Let's do that middle option you laid out
+similar to QQQ and add just those flags for if an index is drifting outside of the usual range." Replaces decision 4
+(equal weight) before anyone held a unit.
+
+- **Rule:** at every update each member's share of a unit's value follows his fair value; nobody is above 25%
+  (`config/divisions.json` `max_weight`); a capped member's excess goes to the others in proportion, until nobody is
+  over. Fewer than 4 members: equal. Listing still starts equal; the first update reweights. `engine/indexes.shares`;
+  `013_index_weights_capped.sql` replaces only the robot's SQL check (four conditions that admit exactly these weights).
+- **Farm check rerun** (`research/index_fund_sim.py`, now `--weighting capped` by default; NFL save to 30 Nov, 4%):
+  every strategy possible under the rules beats fair by $0.00 or less, as with equal weight. Hold all season: -$6,309
+  (the spread), same as equal. Only "stale price if units stayed open during games" makes money (+$19,789), and the
+  closing rule prevents it. News before kickoff: 35 index-days worth $5,180 (equal: 45, $5,893).
+- **What it changes:** on the Mac save (4-5 athletes a team) team indexes stay near equal, with stars at the 25% cap
+  (Stroud and Collins in the Texans). Divisions and conferences lean to stars: Mahomes is 12% of the AFC West (equal
+  6.2%). Texans example: $97.17 and $1.344 on 18 Oct as before; from Harrison's arrival $95.54 (equal $95.33).
+- **Drift flags:** a unit value outside $25-$400 (`watch_nav`) is flagged, never changed: a line in the robot's log
+  and a warning on the GitHub run (`engine/robot.index_watch`), `outside_usual_range` in the report's index lines, and
+  `tools/index_check.py live --watch`, which the daily games cycle runs and posts to the CEO Desk as a flag. Splits
+  were not built: each season's indexes start fresh at $100, and on the save 12 weeks ranged $65.92-$164.96.
+
 ## As built (1 Dec 2026)
 
 - **Migration `012_index_units.sql`** (not 009: the basket 009 never shipped, 010 and 011 were taken, and a new name

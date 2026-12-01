@@ -118,8 +118,9 @@ class IndexUnits(unittest.TestCase):
             self.assertEqual(x["step_shares"], 5000 * first["members"] / 100)
             seq, w = self.weights(i)
             fv = {a["id"]: a["fair_value"] for a in self.p.select("athletes", id=f"in.({','.join(w)})")}
+            want = I.shares(fv, list(w)) if seq > 1 else {a: 1 / len(w) for a in w}   # listing is equal
             for a, s in w.items():
-                self.assertAlmostEqual(s * fv[a], x["fair_value"] / len(w), delta=1e-9 * x["fair_value"])
+                self.assertAlmostEqual(s * fv[a], x["fair_value"] * want[a], delta=1e-9 * x["fair_value"])
         # The robot's copy of the season leaves index rows out of the athletes and lists them under indexes.
         d = self.p.rpc("robot_season", p_season=SEASON)
         self.assertEqual(sorted(a["espn_id"] for a in d["athletes"]), sorted(TEAM))
@@ -180,15 +181,16 @@ class IndexUnits(unittest.TestCase):
         self.assertEqual([(f["shares"], f["mm_fair_value"], f["mm_held_before"]) for f in fill], [(5, nav_t, 10)])
         self.assertEqual(fill[0]["cents"], online_cost(nav_t, 10, 5, hou["step_shares"]))
 
-        # IX5 joined at the first update; the reset kept NAV, and every member is NAV / 5.
+        # IX5 joined at the first update; the reset kept NAV, and the five are weighted by fair value, capped.
         w1 = {w["athlete_id"]: w["shares_per_unit"] for w in self.p.select(
             "index_weights", index_id=f"eq.{HOU}", seq=f"eq.{seq0 + 1}")}
         self.assertEqual(set(w1), set(w0) | {ONLINE("IX5")})
         fv_t = {f["athlete_id"]: f["fair_value"] for f in self.p.select("fair_values", day=f"eq.{t.isoformat()}",
                                                                           athlete_id=f"like.{SEASON}:IX*")}
         self.assertAlmostEqual(sum(w0[a] * fv_t[a] for a in w0), nav_t, delta=1e-9 * nav_t)
+        want = I.shares(fv_t, list(w1))
         for a, s in w1.items():
-            self.assertAlmostEqual(s * fv_t[a], nav_t / 5, delta=1e-9 * nav_t)
+            self.assertAlmostEqual(s * fv_t[a], nav_t * want[a], delta=1e-9 * nav_t)
 
         # The Texans' game pays each unit sum(shares per unit x per-share payout), with IX5 counted, to both holders.
         pays = {r["athlete_id"]: r["per_share"] for r in self.p.select("payouts", game_id=f"eq.{ONLINE(g_hou)}")}

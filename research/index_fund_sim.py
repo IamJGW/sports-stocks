@@ -33,7 +33,7 @@ from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from engine import market_maker as MM  # noqa: E402
+from engine import indexes as IX, market_maker as MM  # noqa: E402
 from tools import index_groups as IG  # noqa: E402
 
 UPDATE_HOUR_UTC = 9          # the overnight update runs about 4-5am Eastern
@@ -95,10 +95,23 @@ class Season:
 
 # ---- One index as a held unit
 
+WEIGHTING = "capped"
+
+
+def reweigh(nav, fair, mem, weighting):
+    """Shares per unit at an update: equal weight, or capped fair-value weight (engine/indexes.shares)."""
+    if weighting == "equal":
+        return {a: nav / (len(mem) * fair[a]) for a in mem}
+    return {a: nav * x / fair[a] for a, x in IX.shares(fair, mem).items()}
+
+
 class Fund:
     """Shares per unit, NAV and per-unit dividends at every update, for one group."""
 
-    def __init__(self, s, group_id, teams):
+    def __init__(self, s, group_id, teams, weighting=None):
+        """weighting: 'capped' (as built since 1 Dec: shares follow fair value, none above engine.indexes.MAX_WEIGHT)
+        or 'equal' (the 27 Nov design). Listing is always equal, as robot_list_indexes does."""
+        weighting = weighting or WEIGHTING
         self.id, self.teams = group_id, set(teams)
         self.nav = [UNIT_START]                       # nav[k] = NAV during day k (before update k); nav[K] = now
         self.w = []                                   # w[k] = {athlete: shares per unit} during day k
@@ -117,7 +130,7 @@ class Fund:
                 prev = set(self.members[-1])
                 if set(mem) != prev:
                     self.changes.append((k, sorted(set(mem) - prev), sorted(prev - set(mem))))
-                w = {a: nav / (len(mem) * fvb[a]) for a in mem} if mem else {}
+                w = reweigh(nav, fvb, mem, weighting) if mem else {}
                 self.rebalance_gap = max(self.rebalance_gap, abs(sum(w[a] * fvb[a] for a in mem) - nav))
             self.w.append(w)
             self.members.append(mem)
@@ -395,10 +408,10 @@ def check_fund(s, f):
         for g in s.games[d]:
             for a, p in s.pay[g["id"]].items():
                 pay[a] += p
-        expect = f.nav[k] * sum((fva[a] + pay[a]) / s.fv_before[k][a] for a in mem) / len(mem)
+        expect = sum(f.w[k][a] * (fva[a] + pay[a]) for a in mem)   # the unit's holdings' total return
         worst = max(worst, abs(f.nav[k + 1] + divs - expect))
     ref = None
-    if not f.changes:
+    if not f.changes and WEIGHTING == "equal":
         start = {a: s.fv_before[0][a] for a in f.members[0]}
         days = []
         for k, d in enumerate(s.days):
@@ -417,7 +430,10 @@ def main():
     ap.add_argument("--save", default=os.path.join(ROOT, "save", "game.sqlite"))
     ap.add_argument("--spreads", default="0.04,0.02,0.01")
     ap.add_argument("--out")
+    ap.add_argument("--weighting", choices=("capped", "equal"), default="capped")
     args = ap.parse_args()
+    global WEIGHTING
+    WEIGHTING = args.weighting
     s = Season(args.save)
     groups = [g for g in IG.groups() if g[1] == s.sport]
     funds = []
@@ -439,11 +455,11 @@ def main():
         gap = max(gap, f.rebalance_gap)
     changes = [(f.id, s.days[k], j, l) for f in funds for k, j, l in f.changes]
     out += ["## The fund's own arithmetic",
-            f"- NAV after each update + that day's per-unit dividends = NAV before x the members' average total "
-            f"return: largest gap ${worst_id:.2e} per unit.",
+            f"- NAV after each update + that day's per-unit dividends = what the unit's holdings were worth with that day's fair "
+            f"values and dividends: largest gap ${worst_id:.2e} per unit.",
             f"- NAV against migration 009's price-only level (indexes whose members never changed): largest gap "
             f"${worst_ref:.2e}.",
-            f"- Resetting to equal weight at an update moves the NAV by at most ${gap:.2e} per unit (it never should).",
+            f"- Resetting the weights at an update moves the NAV by at most ${gap:.2e} per unit (it never should).",
             f"- Member changes in this data: {len(changes)} index-days "
             f"({', '.join(sorted({c[0] for c in changes}))}).", ""]
 

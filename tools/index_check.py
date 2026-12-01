@@ -2,12 +2,14 @@
 
   python3 tools/index_check.py test            every season with indexes
   python3 tools/index_check.py live --season nfl-2026
+  python3 tools/index_check.py live --watch    only the indexes outside the usual range (the daily games cycle)
 
 For each index and each overnight update after its listing (index_updates seq 2, 3, ...), with the weights it held
 before (seq - 1) and recomputed here in Python (engine/indexes.step):
   - NAV: the update's NAV = sum of (shares per unit x member's fair value that day); with no members, unchanged.
   - dividends: each of the update's games pays per unit = sum of (shares per unit x member's per-share payout).
-  - weights: equal weight, each member NAV / n of the unit.
+  - weights: each member's share of the unit follows his fair value, none above the cap (engine/indexes.shares).
+  - flags (not problems): any index whose NAV is outside the usual range (config/divisions.json watch_nav).
   - every unit holder at each game's kickoff, in every league paying that day, was paid units x per unit, rounded
     once to the cent, and nobody else was paid. Holdings are counted here from the trades.
 Prints what it checked and every mismatch; exit 1 when there is any.
@@ -98,8 +100,10 @@ def check_season(p, season, log=print):
                 skipped += 1
             elif not close(u["nav"], nav):
                 problems.append(f"{x['ticker']} {day}: NAV stored {u['nav']}, weights give {nav}")
-            elif any(not close(s * fair[a], u["nav"] / len(new)) for a, s in new.items()):
-                problems.append(f"{x['ticker']} {day}: new weights aren't equal weight on {u['members']} members")
+            elif any(not close(s * fair[a], u["nav"] * want) for a, s in new.items()
+                     for want in [I.shares(fair, list(new)).get(a, 0)]):
+                problems.append(f"{x['ticker']} {day}: new weights aren't fair-value weights capped at "
+                                f"{I.MAX_WEIGHT:.0%}")
             for gid in gids:
                 got = pays[gid].get(x["id"])
                 want = divs.get(gid)
@@ -132,12 +136,27 @@ def check_season(p, season, log=print):
     return problems, len(idx)
 
 
+def watch(p):
+    """Indexes whose unit value is outside the usual range (config/divisions.json watch_nav), as text lines. A flag
+    for a person to look at, never a problem: nothing changes when an index drifts."""
+    rows = p.select("athletes", index_group="not.is.null", select="season_id,ticker,name,fair_value",
+                    order="season_id,ticker")
+    return [f"{r['ticker']} ({r['name']}, {r['season_id']}) is ${r['fair_value']:,.2f}" for r in rows
+            if I.out_of_range(r["fair_value"])]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("target", choices=("test", "live"))
     ap.add_argument("--season", action="append")
+    ap.add_argument("--watch", action="store_true", help="only list indexes outside the usual range (quick)")
     args = ap.parse_args()
     p = Project(args.target)
+    flagged = watch(p)
+    print("Index watch: " + ("; ".join(flagged) if flagged else
+                             f"every index is inside the usual ${I.WATCH[0]:,}-${I.WATCH[1]:,} a unit."))
+    if args.watch:
+        sys.exit(0)
     seasons = args.season or sorted({a["season_id"] for a in p.select("athletes", index_group="not.is.null")})
     bad = []
     for s in seasons:

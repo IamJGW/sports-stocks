@@ -4,10 +4,48 @@ sends for it (db/migrations/012_index_units.sql checks them before keeping them)
 An index is held as units. A unit holds `weights[a]` shares of each member a. At an update:
   - NAV after = sum over the current weights of (shares per unit x member's new fair value); no members: unchanged.
   - Each game's dividend per unit = sum over the current weights of (shares per unit x his per-share payout).
-  - New weights: equal weight on the new members (the season's athletes now on the group's teams),
-    NAV after / (n x his new fair value) each. The reset never moves NAV.
+  - New weights on the new members (the season's athletes now on the group's teams): each member's share of the
+    unit's value follows his fair value, and no member is more than MAX_WEIGHT of it (Justin, 1 Dec 2026, "the middle
+    option ... similar to QQQ"; it replaced equal weight before anyone held a unit). The reset never moves NAV.
 research/index_fund_sim.py runs the same rules on the Mac's save; tests/test_index_units.py checks they agree.
 """
+import json
+import os
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CONF = json.load(open(os.path.join(ROOT, "config", "divisions.json")))
+MAX_WEIGHT = _CONF["max_weight"]            # 0.25: no athlete above a quarter of a unit
+WATCH = tuple(_CONF["watch_nav"])           # (25, 400): a NAV outside this is flagged, not changed
+
+
+def shares(fair, members, cap=MAX_WEIGHT):
+    """Each member's share of a unit's value: in proportion to fair value, with none above cap. A capped member's
+    excess goes to the rest in proportion to their fair values, again and again until nobody is over. With too few
+    members to respect the cap (fewer than 1 / cap), every member gets the same share."""
+    members = sorted(members)
+    n = len(members)
+    if not n:
+        return {}
+    cap = max(cap, 1.0 / n)
+    capped, share = set(), {}
+    while True:
+        free = [a for a in members if a not in capped]
+        if not free:
+            return {a: 1.0 / n for a in members}
+        room = 1.0 - cap * len(capped)
+        total = sum(fair[a] for a in free)
+        share = {a: room * fair[a] / total for a in free}
+        over = [a for a in free if share[a] > cap * (1 + 1e-12)]
+        if not over:
+            break
+        capped.update(over)
+    share.update({a: cap for a in capped})
+    return share
+
+
+def out_of_range(nav, watch=WATCH):
+    """True when a NAV has drifted outside the usual range (flag it; nothing changes)."""
+    return not watch[0] <= nav <= watch[1]
 
 
 def step(weights, nav, fair_after, pays, members):
@@ -21,9 +59,7 @@ def step(weights, nav, fair_after, pays, members):
         per = sum(weights[a] * p for a, p in sorted(pays[g].items()) if a in weights)
         if per > 0:
             divs[g] = per
-    members = sorted(members)
-    n = len(members)
-    return nav, divs, {a: nav / (n * fair_after[a]) for a in members}
+    return nav, divs, {a: nav * x / fair_after[a] for a, x in shares(fair_after, members).items()}
 
 
 def unit_dividend_cents(units, per_unit):
@@ -69,5 +105,6 @@ def day_rows(indexes, conn, season, game_ids, holders, kick):
                                           "cents": unit_dividend_cents(h["shares"], per)})
         state.append({**x, "nav": nav, "weights": w})
         lines.append({"ticker": x["ticker"], "name": x["name"], "nav_before": x["nav"], "nav": nav,
-                      "dividend_per_unit": sum(divs.values()), "members": len(w)})
+                      "dividend_per_unit": sum(divs.values()), "members": len(w),
+                      "outside_usual_range": out_of_range(nav)})
     return rows, state, lines
