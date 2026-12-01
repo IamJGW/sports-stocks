@@ -37,8 +37,9 @@ in it is final). The shared parts (dates, weeks, cache, download) are in `adapte
 
 **Weeks.** The NFL has numbered weeks; the NBA and NHL play daily. The rest of the game (the weekly group re-check, the
 hand-check workbooks) thinks in weeks, so these sports get game weeks of seven Eastern days, Monday to Sunday, from the
-Monday of opening week (NBA: 19 Oct 2026; NHL: 5 Oct 2026; both to be checked against the real schedule). A week's
-schedule is one ESPN request with a date range. A game is in the week of its Eastern tip-off date.
+Monday of opening week (NBA: 19 Oct 2026, opening night Tue 20 Oct; NHL: 28 Sep 2026, ESPN's first regular-season
+night Tue 29 Sep; both checked 1 Dec). ESPN refuses a date range, so a week's schedule is one request a day, up to
+the day after today. A game is in the week of its Eastern tip-off date.
 
 **What the schedule leaves out.** Pre-season and play-off games (season type not 2) and games where neither side is one
 of the league's teams (the All-Star game). A game with exactly one unknown team **stops the run**: a renamed team would
@@ -120,7 +121,7 @@ are still paid. `--season nba-2027` or `--season nba-2027,nhl-2027` runs just th
 
 **Found while building, to fix on 1 December (database and site):**
 1. **Reports would overwrite each other.** `robot_day` writes one report per league per day, keyed on (league, day). In
-   a league trading three sports, the NHL's report for a day would replace the NBA's and NFL's. Migration 007 changes the
+   a league trading three sports, the NHL's report for a day would replace the NBA's and NFL's. Migration 010 (007-009 are taken) changes the
    key to (league, day, season) and the Report screen shows each sport's part. Needed before any league holds two sports.
 2. **The site knows one season.** `web/config.js` has `season: "nfl-2026"`, and the Market screen, athlete list, league
    creation and robot banner read only that one. They need to read the league's `seasons` and show a sport filter.
@@ -155,12 +156,12 @@ three-sport league on the pretend seasons.
 |---|---|---|---|
 | 1 | 5 Nov (done) | This plan; both adapters with offline tests; athlete lists and seeding tool; robot paying three sports, offline tests | Opus medium |
 | 2 | 1 Dec | Download one real NBA and one real NHL night (box scores and that week's scoreboard: a few small ESPN downloads; Justin's Milestone 1 OK for ESPN fetches was given for that milestone, so confirm it carries over). Save them as test files next to the hand-written ones, run the adapters on them, fix what differs (list above) | Opus medium |
-| 3 | 1 Dec | Migration 007 (reports per sport; `create_league` with several seasons; a function to add a season to a league), on the **test** project only, with tests | Opus medium |
+| 3 | 1 Dec | Migration 010 (reports per sport; `create_league` with several seasons; a function to add a season to a league), on the **test** project only, with tests | Opus medium |
 | 4 | 1 Dec | Seed the test project: `python3 tools/seed_season.py nba`, `... nhl`, then `python3 tools/upload_season.py test --save save/nba-2027.sqlite` and the same for `nhl-2027`. A test league with all three seasons | Opus medium |
 | 5 | 1-2 Dec | One robot run on the test project with `--season nfl-2026,nba-2027,nhl-2027`; it catches up NBA and NHL from opening night. Hand check one real NBA and NHL night (`tools/hand_check.py --online`, extended to take a season) to the cent. **This is the "done when"** | Opus medium |
 | 6 | 2-4 Dec | Site: league seasons, sport filter on the Market screen, per-sport report and banner | Sonnet medium |
 | 7 | After 6 | Add `"seasons": ["nfl-2026", "nba-2027", "nhl-2027"]` to `config/online.json`; merge `nba-nhl` to `main` and push (republishes the site) | Sonnet low |
-| 8 | Later, Justin's OK | **Live:** if the live switch has run by then, the same migration 007, season upload and robot seasons on the live project, each part with Justin's OK, as in Milestone 2's switch | Opus medium |
+| 8 | Later, Justin's OK | **Live:** if the live switch has run by then, the same migration 010, season upload and robot seasons on the live project, each part with Justin's OK, as in Milestone 2's switch | Opus medium |
 | 9 | After 8 | Friends beta with three sports; a tester survey for the round (Games_Dev/CLAUDE.md) | Sonnet medium |
 
 Steps 2-5 move play money, so they stay on Opus. Step 6 follows the settled site pattern.
@@ -221,3 +222,30 @@ matter get in.
   names the league's sports. A one-sport league looks as before. Checked on the sandbox site with the real athletes
   (552) and a stand-in league; not checked signed in.
 - Tests: `tests/test_seed_nfl.py` (11). 105 offline tests pass; online tests not run.
+
+**2026-12-01, real feed checked; migration 010 written, not applied** (Opus; worktree `~/Games_Dev/sports-exchange-nbanhl`,
+branch `nba-nhl`, nothing pushed, no database written).
+- **Step 2 done.** Downloaded one real NBA night (Sun 29 Nov, 10 games) and NHL night (Sat 28 Nov, 13 games), saved in
+  `tests/fixtures/real/` (cut to header, box score and scoring plays). Every game parses with no problems: NBA team
+  totals match the players (no team rebounds or turnovers in ESPN's totals row), NHL goals, assists and saves add up,
+  two overtime games fine. Found and fixed: (1) ESPN answers a date-range scoreboard with 400, so a week is now read
+  one day at a time (at most about 8 requests a sport a run once past weeks are saved; plan point 4 is solved by the
+  same change); (2) the NHL season started Tue 29 Sep, not in the week of 5 Oct, so week 1 moved to Mon 28 Sep (it
+  would have left a week of games unpaid). **NHL power-play strength is in ESPN's scoring plays** ("Power Play",
+  "Even Strength", "Empty Net", "Shorthanded"): no fallback needed. Not yet seen on a real feed: a shoot-out.
+- `tests/test_real_night.py` runs that real night through the real robot code (fake database) and pays Wembanyama
+  82.5, Jokic 42.6, Rantanen 8.5, Heiskanen 13.5, Oettinger 5.25 and Vasilevskiy 5.4 points to the cent, worked by
+  hand from the box-score rows.
+- **Step 3 written, not applied:** `db/migrations/010_seasons_per_league.sql` (reports per sport; create_league with
+  several seasons beside the unchanged one-season version; add_league_season, secret key only). robot_day keeps its
+  signature and differs from 007's in exactly the report insert (a test checks this), so the robot on `main` keeps
+  working after it. The site creates a several-sport league when `web/config.js` lists `seasons`, and the Report screen
+  shows each sport's report. Not applied because the test project's access token is refused (401) and the live switch
+  on 2 Dec checks the test project first: apply after the switch with `python3 tools/db.py test push` from this branch.
+  No Postgres on this Mac, so the SQL itself has not been run anywhere yet.
+- **Steps 4-5 waiting:** seeding NBA/NHL on the test project would also add them to the test project's universal market
+  (008's trigger) the day before the switch's online check, so they wait until after the switch. Justin's decision on
+  the friends' league is a gate in `studio/portfolio.json` (`stat-street-nba-nhl-friends-league`).
+- Tests: 112 offline tests run, 111 pass; the 1 error and 11 skips need files kept only in the main checkout (the
+  rebuilt economy workbook and `save/`). Online tests not run.
+
