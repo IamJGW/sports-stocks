@@ -1,5 +1,5 @@
 {
-  "_note": "The two Supabase projects' addresses and publishable keys. These are meant to be public (the web page carries them); the secret keys never go here. 'season' is the one the nightly robot runs.",
+  "_note": "The two Supabase projects' addresses and publishable keys. These are meant to be public (the web page carries them); the secret keys never go here. 'seasons' are the ones the nightly robot runs, each on its own (MILESTONE_3_PLAN.md); 'season' is the first, kept for older tools.",
   "live": {
     "url": "https://snhxzlesvfaovchrmgse.supabase.co",
     "publishable_key": "sb_publishable_VuYwnEbwPvbafoawKIMCPw_oefQDekw"
@@ -8,5 +8,10 @@
     "url": "https://kxoeilcofkauqbwpoans.supabase.co",
     "publishable_key": "sb_publishable_atbMMk8j-_JXybEuPjay4Q_GCX1IBk1"
   },
-  "season": "nfl-2026"
+  "season": "nfl-2026",
+  "seasons": [
+    "nfl-2026",
+    "nba-2027",
+    "nhl-2027"
+  ]
 }

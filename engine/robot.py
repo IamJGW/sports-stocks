@@ -155,6 +155,22 @@ def leagues_to_check(project, season, now):
                                             **{"or": f"(closed_at.is.null,closed_at.gt.{since})"}, order="id")]
 
 
+def weeks_to_read(conn, feed, weeks, today):
+    """The schedule weeks worth asking ESPN about. A daily sport (NBA, NHL: feed.week_of) skips past weeks whose games
+    are all paid: the online robot keeps no saved copies, so without this every run would read every past day again
+    (one request a day: about 350 a sport by spring). Kept: weeks with an unpaid game, weeks with no games yet, and
+    every week from this one on (weeks still to come cost no request until their days arrive). The NFL reads all its 18 weeks, as before."""
+    if not hasattr(feed, "week_of"):
+        return weeks
+    upto = feed.week_of(today) + 1
+    seen, unpaid = set(), set()
+    for r in conn.execute("SELECT week, processed_at FROM games"):
+        seen.add(r[0])
+        if r[1] is None:
+            unpaid.add(r[0])
+    return [w for w in weeks if w in unpaid or w >= upto - 1 or w not in seen]
+
+
 def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks=range(1, 19),
         rosters=False):
     """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it). rosters: also read
@@ -163,7 +179,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
     stopped_on = reason = None
     try:
         conn, set_aside = mirror(project, season)
-        N.sync_schedule(conn, feed, weeks=weeks, offline=offline)
+        N.sync_schedule(conn, feed, weeks=weeks_to_read(conn, feed, weeks, today), offline=offline)
         changed = push_schedule(project, season, conn)
         if changed:
             log(f"Schedule: {changed} game(s) added or changed.")

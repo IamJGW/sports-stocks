@@ -193,3 +193,7 @@ body.out nav.tabs { display:none; }
 .prog span { display:block; height:100%; background:var(--accent); border-radius:99px; }
 .mrow { display:flex; justify-content:space-between; align-items:center; min-height:44px; padding:6px 2px; color:var(--ink);
   text-decoration:none; border-bottom:1px solid var(--line); }
+
+/* Sports to trade, when creating a league (several-sport leagues, db/migrations/010) */
+.cseason { width:20px; height:20px; font-size:16px; accent-color:var(--accent); vertical-align:middle; margin:0 4px 0 0; }
+label:has(> .cseason) { display:inline-flex; align-items:center; min-height:36px; margin-right:14px; }

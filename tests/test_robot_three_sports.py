@@ -235,3 +235,31 @@ class TeamGamesPerGame(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WeeksToRead(unittest.TestCase):
+    """A daily sport reads only weeks with something unpaid, weeks with no games yet, and this week and next."""
+
+    class Daily:
+        def week_of(self, day):
+            return {"2026-12-01": 7}[day]
+
+    def conn(self, rows):
+        import sqlite3
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE games (week INT, processed_at TEXT)")
+        c.executemany("INSERT INTO games VALUES (?, ?)", rows)
+        return c
+
+    def test_paid_past_weeks_are_skipped(self):
+        c = self.conn([(1, "x"), (2, "x"), (3, None), (4, "x"), (6, "x"), (7, None), (8, None)])
+        self.assertEqual(robot.weeks_to_read(c, self.Daily(), range(1, 30), "2026-12-01"),
+                         [3, 5] + list(range(7, 30)))
+
+    def test_a_first_run_reads_everything(self):
+        self.assertEqual(robot.weeks_to_read(self.conn([]), self.Daily(), range(1, 30), "2026-12-01"),
+                         list(range(1, 30)))
+
+    def test_the_nfl_reads_all_its_weeks(self):
+        c = self.conn([(1, "x")])
+        self.assertEqual(robot.weeks_to_read(c, object(), range(1, 19), "2026-12-01"), range(1, 19))
