@@ -314,3 +314,33 @@ warns about any of its seasons' unpaid games.
 as `2eceecf`. `listed_nfl_2026.csv` is main's; the NBA and NHL lists still avoid all 252 NFL tickers (rebuilt,
 unchanged). Offline 134 of 134; browser flows on the test copy 34 of 34 (B11 on 010's key). Step 7 must bump the
 `?v=` tags in `index.html`, since this branch's `app.js` differs from what `20261201c` serves.
+
+**2026-12-01 (evening): steps 6-7 ready, step 8 stopped before the first live change.**
+- Merged `origin/main` (`a31ca0c`, achievements, 011) as `4cf271f`. 011 doesn't touch `robot_day`, reports or
+  `create_league`, so 010 and 011 apply in either order (test has 010 then 011; live has 011 and waits on 010). The
+  robot calls main's achievements step once per sport (harmless: inserts are `on conflict do nothing`).
+- Step 6: the several-sport screens checked signed in on the test project (tester41 "Cal", who joined Three sports test
+  and bought WEMBA, RANTA and GIBBS through real `place_order` calls), desktop and iPhone: sport chips with counts,
+  NBA filter, NHL position chips, athlete page, holdings across three sports, the report's "NBA: games on" / "NHL:
+  games on" headings, the three sport boxes on league creation (sized up for phones). tester01 can't be used for this:
+  it belongs to over 1,000 old test leagues and the app's league list stops at Supabase's 1,000-row cap.
+- Step 7 (`26dd922`): `config/online.json` and `web/config.js` list the three seasons; `?v=` tags `20261201e`. The robot
+  now reads only schedule weeks with something unpaid or no games yet, plus this week on: with no saved ESPN copies
+  (as on GitHub) a run took 22 s and read only the current week per sport, instead of every past day.
+- On the test project `award_all_achievements` hits the statement timeout (test users belong to thousands of
+  leagues); check the live robot's log for "Achievements not awarded" after the first three-sport run.
+- Tests: offline 142 of 142, full suite 200 of 200, flows 34 of 34.
+- **Live:** read-only pre-checks done (only `nfl-2026` with 252 athletes; Universal and Beta Test League NFL only; last
+  four robot runs green; no NBA/NHL ticker collides with live's). `tools/db.py live push` was refused by this session's
+  permission check: Justin's go-ahead reached it through another session. Nothing on live changed; `nba-nhl` not pushed.
+
+Runbook for step 8, in this order (from `~/Games_Dev/sports-exchange-nbanhl`, branch `nba-nhl`):
+1. `python3 tools/db.py live push` (applies 010 only), then `python3 tools/db.py live status` (safety check).
+2. `python3 tools/upload_season.py live --save save/nba-2027.sqlite`, the same for `nhl-2027` (each reads back exact).
+3. `python3 tools/nightly.py --online --target live --season nba-2027,nhl-2027 --quiet` (catch-up from saved box
+   scores; pays nobody yet). Expect exit 0 and both status rows clean.
+4. `git fetch origin && git merge-base --is-ancestor origin/main nba-nhl && git push origin nba-nhl:main`, then check
+   the Pages deploy serves `app.js?v=20261201e` with this branch's bytes; `gh workflow run nightly.yml` and watch it
+   go green.
+5. `add_league_season` for Beta Test League (`085fb4eb-40ab-4de9-b08b-e3aef71a58cd`) with `nba-2027` and `nhl-2027`
+   (secret key); the universal market already gets them from 008's trigger at step 2. Then `check_league` on both.
