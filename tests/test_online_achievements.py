@@ -100,7 +100,8 @@ class Achievements(unittest.TestCase):
         self.p[0].rpc("cancel_order", p_order=lim["order_id"])
         online.set_fair_value(A1, 50.0)
         self.order(self.p[0], m, A1, "sell", 200)
-        self.assertEqual(self.p[0].rpc("refresh_my_achievements"), [])
+        later = self.p[0].rpc("refresh_my_achievements")   # a sale can earn a new one (Busy Day), never an old one
+        self.assertFalse(set(later) & set(rows), later)
         batch = online.sql("select public.award_all_achievements() as got")[0]["got"]
         self.assertGreaterEqual(batch["players"], 1)
         self.assertIn("next", batch)
