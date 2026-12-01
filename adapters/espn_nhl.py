@@ -16,7 +16,7 @@ Checks before paying (any failure is a problem and nothing is paid that day):
   - each skater's goals and assists match the scoring plays he is named in;
   - each team's goals (plus one for a shoot-out win) match the final score;
   - each goalie's saves = shots against - goals against, allowing one more for each goal his team let in that ESPN
-    records with no shot (play text without "Goal (", e.g. EDM at VAN, 1 Oct 2026: an own goal credited to the last
+    records with no shot (play text with no shot type after "Goal (n)", e.g. EDM at VAN, 1 Oct 2026: an own goal credited to the last
     attacker isn't a shot on goal, so the goalie's 20 shots against, 8 goals against and 13 saves are all right);
     such a game leaves a note for the hand check;
   - every number is in a believable range.
@@ -24,6 +24,7 @@ Checked on 1 Dec 2026 against real box scores (tests/fixtures/real_nhl_*): the s
 its "plays" carry scoringPlay, typed participants (scorer, assister) and a strength ("Even Strength", "Power Play",
 "Empty Net", ...), so power-play points are read from ESPN itself; the plan's fallback isn't needed.
 """
+import re
 from datetime import date
 
 from .espn_daily import DailyFeed, FeedError, header, key_index, minutes, num  # noqa: F401
@@ -103,15 +104,19 @@ def scoring_plays(raw, team_ids):
     return out
 
 
+_SHOT_GOAL = re.compile(r"Goal \(\d+\)\s+[A-Za-z]")   # "Goal (9) Wrist Shot": a goal from a shot
+
+
 def _goals_without_a_shot(raw, team_ids):
-    """Goals ESPN records with no shot (play text without "Goal ("), by the team that let them in. A play with no text
-    at all is not one: only ESPN's own wording marks it."""
+    """Goals ESPN records with no shot, by the team that let them in: the play text names no shot type after "Goal (n)"
+    ("Jack Roslovic Goal (5), assists: none") or has no "Goal (n)" at all (", assists: none"). A play with no text at
+    all is not one: only ESPN's own wording marks it."""
     plays = raw.get("scoringPlays")
     if plays is None:
         plays = [p for p in raw.get("plays", []) if p.get("scoringPlay")]
     out = {}
     for p in plays:
-        if _is_shootout(p) or not p.get("text") or "Goal (" in p["text"]:
+        if _is_shootout(p) or not p.get("text") or _SHOT_GOAL.search(p["text"]):
             continue
         t = p.get("team", {})
         scored = t.get("abbreviation") or team_ids.get(str(t.get("id")))

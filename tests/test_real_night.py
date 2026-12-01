@@ -131,6 +131,12 @@ class GoalWithoutAShot(unittest.TestCase):
         goalie = [x for x in p["lines"].values() if x["name"] == "Kevin Lankinen"][0]
         self.assertEqual((goalie["saves"], goalie["goals_against"]), (13, 8))
 
+    def test_the_other_wording(self):
+        """TOR 7 at EDM 2, 24 Oct: "Jack Roslovic Goal (5), assists: none", a scorer but no shot type."""
+        p = H.parse_game(load("nhl_own_goal_401892574.json.gz"))
+        self.assertEqual(p["problems"], [])
+        self.assertTrue(any("Tristan Jarry" in n and "no shot" in n for n in p["notes"]), p["notes"])
+
     def test_one_save_too_many_still_stops(self):
         raw = load(self.NAME)
         for t in raw["boxscore"]["players"]:
