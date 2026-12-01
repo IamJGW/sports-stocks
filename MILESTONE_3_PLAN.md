@@ -293,3 +293,19 @@ branch `nba-nhl`; TEST project only, live untouched, nothing pushed).
 - **Not checked:** the site's several-sport screens signed in, in a browser, against this league (the sport filter was
   seen on the sandbox on 8 Nov; the Report screen's per-sport headings only in code). That belongs with step 6.
 - **Next:** step 6 (site, Sonnet medium), then step 7. Step 8 (live) needs Justin's OK, see below.
+
+### Step 8 on live: what it needs from Justin (written 1 Dec)
+
+Order matters, because live's universal market picks up every uploaded season at once (008's trigger) and its banner
+warns about any of its seasons' unpaid games.
+1. **Steps 6-7 first** (no OK needed beyond the usual): site screens checked, `config/online.json` gets
+   `"seasons": ["nfl-2026", "nba-2027", "nhl-2027"]`, version tags bumped on `app.js`/`style.css`, `nba-nhl` merged to
+   `main` and pushed. That also ships the two NHL feed fixes the live robot needs.
+2. **OK 1 (one yes covers a-c, done back to back, about 20 minutes):** (a) `python3 tools/db.py live push` applies 010
+   (reports per sport; the running robot's `robot_day` keeps its signature, so nothing breaks in between); (b)
+   `upload_season.py live --save save/nba-2027.sqlite` and the same for `nhl-2027`; the universal market trades them
+   from that moment; (c) start the robot by hand on GitHub: its first run catches up about 740 NBA and NHL games from
+   ESPN (about 10 minutes here) and pays nobody, since no live league holds them yet.
+3. **OK 2, Justin's call:** add NBA and NHL to his new live league with `add_league_season` (secret key only). It
+   changes that league's game: same cash, more athletes to buy. Needs the league's name or id. If unanswered, his
+   league stays NFL only and the universal market carries all three.
