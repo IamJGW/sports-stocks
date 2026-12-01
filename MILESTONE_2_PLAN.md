@@ -630,3 +630,28 @@ answered 401). Branch `live-switch`, pushed to `main` as `269d1a6`.
   save/sandbox/nfl-2026.sqlite --refresh`: 252 athletes, read back exact. The 120's stat lines and payouts match the Mac
   save exactly; their fair values moved 0.3% on average, 1.24% at most, before any trade on live. Robot by hand: exit 0,
   Daniel Jones IND -> ATL again. From now on the live season's source is the 252 save, never `save/game.sqlite` (120).
+
+**2026-12-01, achievements kept on the server, plus a universal set** (Opus; owner asked 1 Dec). Migration
+`011_achievements.sql` (009 and 010 stay on their branches and land on live after it; 011 touches none of robot_day,
+reports, create_league or the index tables):
+- Table `achievements` (user, id, earned_at, market_id): a phone reads only its own rows and writes none.
+  `private.award_achievements(user)` works every badge out from the final rows and only ever inserts (`on conflict do
+  nothing`); `earned_at` is the earliest moment the rows prove (first trade, 5th game paid, the day the account history
+  first crossed a line), or now for current-state ones (Big Bet, Podium, Top of the Table, Top 10, World #1).
+  `refresh_my_achievements()` for phones (Profile calls it on opening, then shows the stored rows; the phone works out
+  only the progress bars). `award_all_achievements(p_after)` for the robot, in ~4-second batches because an API call
+  stops at 8 seconds; `engine/robot.py` calls it after `end_leagues`, and a failure is only logged.
+- Universal market group (8): Universal Debut, Up 50% ($15,000), Doubled ($20,000), Six Figures ($100,000), Universal
+  Income ($1,000 of dividends there), Long Haul (90 days), Top 10 (25+ players), World #1 (10+ players). Emoji changed
+  from the proposal where they repeated an existing badge: Debut 🧭 (🌐 is Citizen of the World), Up 50% ⛰️ (📈 is Buy
+  Low), Universal Income 🪙 (💵 is Payday).
+- Speed: the leaderboard part is summed for whole leagues at once, and a new index `fair_values (athlete_id, day)`
+  makes the value-by-day sums quick (tester04, 278 pretend leagues: 10 s to 0.9 s; a real player with 5 leagues 0.3 s).
+  tester01-03 sit in 800-4,800 pretend leagues, too many to award from scratch inside a phone's 8 seconds, so the online
+  tests use tester23/24/20.
+- Test project: 011 applied, safety check passed; `test_online_achievements` 3 OK; `tests/run.py` 151 (one test of
+  mine too strict, fixed, re-run OK; 1 skip not mine). Browser flows on a test copy of `web/`: 32 of 34, only B11 on
+  both sizes (010's reports change, being fixed on nba-nhl); B16 now checks a stored, dated badge and the universal
+  group.
+- Live: `db.py live push` applied 011 only (001-008 already there), safety check passed. One award for everyone: 1
+  player, 1 badge (Citizen of the World, dated when they joined).
