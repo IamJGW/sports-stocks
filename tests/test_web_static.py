@@ -80,5 +80,25 @@ class Site(unittest.TestCase):
         self.assertRegex(read("app.js"), r'verifyOtp\(\{[^}]*type: "email"')
 
 
+
+class Achievements(unittest.TestCase):
+    def test_phone_and_server_list_the_same_achievements(self):
+        """web/me.js shows ACHIEVEMENTS; db/migrations/011_achievements.sql awards them. Same ids on both sides."""
+        js = read("me.js")
+        phone = re.findall(r'^\s+\["([a-z0-9-]+)", "[^"]+", "', js, re.M)
+        with open(os.path.join(ROOT, "db", "migrations", "011_achievements.sql"), encoding="utf-8") as f:
+            sql = f.read()
+        body = sql[sql.index("got (id, at, market) as ("):sql.index("added as (")]
+        server = re.findall(r"select '([a-z0-9-]+)',", body)
+        self.assertEqual(len(phone), len(set(phone)))
+        self.assertEqual(len(server), len(set(server)))
+        self.assertEqual(sorted(phone), sorted(server))
+        self.assertEqual(len([i for i in phone if i.startswith("u-")]), 8)
+
+    def test_profile_reads_stored_achievements(self):
+        js = read("me.js")
+        self.assertIn('rpc("refresh_my_achievements"', js)
+        self.assertIn('sb.from("achievements")', js)
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,8 @@
 // The Profile tab: who you are, your achievements, and settings. Loaded before app.js and uses its helpers ($, q, rpc,
 // cents, esc, av, store, user, league...) only when called. Achievements are worked out here from rows the phone may
 // already read (your trades, dividends, orders, holdings and leaderboards): badges only, nothing to do with money.
+// Earned ones are kept on the server (db/migrations/011_achievements.sql): opening Profile asks it to check, then shows
+// the stored rows with their dates. The phone works out only the progress bars for the ones not earned yet.
 
 // ---- Appearance: dark by default; light or "match my phone" if chosen. index.html sets it before the page draws.
 const THEMES = [["dark", "Dark"], ["light", "Light"], ["auto", "Match my phone"]];
@@ -43,6 +45,15 @@ const ACHIEVEMENTS = [
     ["podium", "🥉", "Podium", "Be in the top 3 of a league with at least 4 players."],
     ["top", "🏆", "Top of the Table", "Be #1 in a league with at least 3 players."],
     ["champ", "👑", "Champion", "Be #1 when a league ends (at least 3 players)."]] },
+  { group: "Universal market", note: "These count only in the universal market, where everyone starts with $10,000.", items: [
+    ["u-debut", "🧭", "Universal Debut", "Make your first trade in the universal market."],
+    ["u-up50", "⛰️", "Up 50%", "Reach a net worth of $15,000 there."],
+    ["u-double", "✌️", "Doubled", "Reach a net worth of $20,000 there."],
+    ["u-100k", "💯", "Six Figures", "Reach a net worth of $100,000 there."],
+    ["u-income", "🪙", "Universal Income", "Earn $1,000 in dividends there."],
+    ["u-longhaul", "⏳", "Long Haul", "Hold an athlete 90 days there without selling a share."],
+    ["u-top10", "🔟", "Top 10", "Be in the top 10 there, with at least 25 players."],
+    ["u-world1", "🌍", "World #1", "Be #1 there, with at least 10 players."]] },
 ];
 
 // Pages of 1,000 rows (a phone's request stops there).
@@ -51,9 +62,20 @@ async function everyRow(make) {
   for (let i = 0; ; i += 1000) { const rows = await q(make().range(i, i + 999)); out = out.concat(rows); if (rows.length < 1000) return out; }
 }
 
+// Ask the server to check for newly earned achievements, then read the ones stored. null if the server can't say
+// (then the phone's own count is shown, as before 011).
+async function storedAchievements() {
+  try {
+    await rpc("refresh_my_achievements", {});
+    const rows = await q(sb.from("achievements").select("achievement_id,earned_at").eq("user_id", user.id));
+    return Object.fromEntries(rows.map(r => [r.achievement_id, r.earned_at]));
+  } catch (e) { return null; }
+}
+
 async function loadMe() {
+  const storedP = storedAchievements();
   const mine = await q(sb.from("members").select("id,market_id,display_name,joined_at,starting_cents").eq("user_id", user.id));
-  if (!mine.length) return { mine, markets: [], trades: [], divs: [], orders: [], boards: {}, accounts: {} };
+  if (!mine.length) return { mine, markets: [], trades: [], divs: [], orders: [], boards: {}, accounts: {}, stored: await storedP };
   const ids = mine.map(m => m.id), list = ids.join(",");
   const [markets, trades, divs, orders, boards, accounts] = await Promise.all([
     q(sb.from("markets").select("id,name,kind,starts_on,ends_on").in("id", mine.map(m => m.market_id))),
@@ -63,7 +85,7 @@ async function loadMe() {
     Promise.all(mine.map(m => rpc("leaderboard", { p_market: m.market_id }).catch(() => []))),
     Promise.all(mine.map(m => rpc("my_account", { p_market: m.market_id }).catch(() => null)))]);
   const byMarket = arr => Object.fromEntries(mine.map((m, i) => [m.market_id, arr[i]]));
-  return { mine, markets, trades, divs, orders, boards: byMarket(boards), accounts: byMarket(accounts) };
+  return { mine, markets, trades, divs, orders, boards: byMarket(boards), accounts: byMarket(accounts), stored: await storedP };
 }
 
 // Returns { id: { done, when, have, need } } for every achievement. `have/need` drive the progress bar.
@@ -82,7 +104,7 @@ function scoreAchievements(d) {
 
   // Walk each league's trades in order: positions held at once, holding streaks without a sale, buy prices.
   let most = 0, mostWhen = { 5: null, 10: null }, diamond = null, bestStreak = 0, buyLow = null;
-  const pos = {}, streak = {}, cheapest = {};
+  const pos = {}, streak = {}, cheapest = {}, longest = {};
   for (const x of t) {
     const mine = me.has(x.buyer_id) ? "buy" : "sell", key = x.market_id + "|" + x.athlete_id, at = new Date(x.at).getTime();
     const per = x.cents / x.shares;
@@ -92,7 +114,7 @@ function scoreAchievements(d) {
       cheapest[key] = Math.min(cheapest[key] ?? Infinity, per);
     } else {
       if (streak[key] != null && at - streak[key] >= 30 * DAY_MS && !diamond) diamond = easternDay(new Date(streak[key] + 30 * DAY_MS).toISOString());
-      if (streak[key] != null) bestStreak = Math.max(bestStreak, (at - streak[key]) / DAY_MS);
+      if (streak[key] != null) { bestStreak = Math.max(bestStreak, (at - streak[key]) / DAY_MS); longest[x.market_id] = Math.max(longest[x.market_id] || 0, (at - streak[key]) / DAY_MS); }
       if (!buyLow && cheapest[key] && per >= 1.2 * cheapest[key]) buyLow = easternDay(x.at);
       pos[key] = (pos[key] || 0) - x.shares;
       streak[key] = pos[key] > 0 ? at : null;
@@ -104,6 +126,7 @@ function scoreAchievements(d) {
   const now = Date.now();
   for (const [key, s] of Object.entries(streak)) if (s != null && pos[key] > 0) {
     bestStreak = Math.max(bestStreak, (now - s) / DAY_MS);
+    const mk = key.split("|")[0]; longest[mk] = Math.max(longest[mk] || 0, (now - s) / DAY_MS);
     if (now - s >= 30 * DAY_MS && !diamond) diamond = easternDay(new Date(s + 30 * DAY_MS).toISOString());
   }
   set("own5", mostWhen[5], mostWhen[5], Math.min(most, 5), 5);
@@ -144,10 +167,34 @@ function scoreAchievements(d) {
   set("podium", podium, null, podium ? 1 : 0, 1);
   set("top", top, null, top ? 1 : 0, 1);
   set("champ", champ, champ, champ ? 1 : 0, 1);
+
+  // The universal market only.
+  const um = uni && d.mine.find(m => m.market_id === uni.id), ub = um ? d.boards[uni.id] || [] : [];
+  const ui = um ? ub.findIndex(row => row.member_id === um.id) : -1;
+  const uWorth = ui >= 0 ? ub[ui].net_worth_cents / 100 : um ? um.starting_cents / 100 : 0;
+  const uTrades = um ? t.filter(x => x.market_id === uni.id) : [];
+  const uDivs = um ? d.divs.filter(x => x.market_id === uni.id).reduce((s, x) => s + x.cents, 0) : 0;
+  const uDays = um ? Math.floor(longest[uni.id] || 0) : 0;
+  set("u-debut", uTrades.length, uTrades[0] && easternDay(uTrades[0].at), Math.min(uTrades.length, 1), 1);
+  for (const [id, need] of [["u-up50", 15_000], ["u-double", 20_000], ["u-100k", 100_000]])
+    set(id, uWorth >= need, null, Math.min(uWorth, need), need);
+  set("u-income", uDivs >= 100_000, null, Math.min(uDivs, 100_000) / 100, 1_000);
+  set("u-longhaul", uDays >= 90, null, Math.min(uDays, 90), 90);
+  set("u-top10", ui >= 0 && ui < 10 && ub.length >= 25, null, 0, 1);
+  set("u-world1", ui === 0 && ub.length >= 10, null, 0, 1);
+
+  // What the server has stored is what counts: earned there = earned, with its date; otherwise it's progress only.
+  if (d.stored) for (const id of Object.keys(r)) {
+    const at = d.stored[id];
+    r[id] = at ? { ...r[id], done: true, when: easternDay(at) }
+               : { ...r[id], done: false, when: null, have: Math.min(r[id].have, r[id].need) };
+  }
   return r;
 }
 
-const ACH_FMT = { bigbet: v => money(v, 0), bigcheck: v => money(v, 0), div5k: v => money(v, 0), up10: v => (v > 0 && v < 1 ? v.toFixed(2) : String(Math.round(v * 10) / 10)) + "%", diamond: v => v + " days" };
+const ACH_FMT = { bigbet: v => money(v, 0), bigcheck: v => money(v, 0), div5k: v => money(v, 0),
+  "u-up50": v => money(v, 0), "u-double": v => money(v, 0), "u-100k": v => money(v, 0), "u-income": v => money(v, 0),
+  "u-longhaul": v => v + " days", up10: v => (v > 0 && v < 1 ? v.toFixed(2) : String(Math.round(v * 10) / 10)) + "%", diamond: v => v + " days" };
 function badge([id, icon, name, how], s) {
   const f = ACH_FMT[id] || (v => String(v)), multi = s.need > 1;
   return `<div class="ach${s.done ? " got" : ""}" data-ach="${id}"><span class="ic" aria-hidden="true">${icon}</span><div class="tx"><b>${esc(name)}</b>
@@ -176,8 +223,8 @@ async function me() {
       <div class="tile"><span class="label">Dividends earned</span><b>${cents(divTotal)}</b></div>
       <div class="tile"><span class="label">Achievements</span><b>${got} of ${all.length}</b></div></div>
     <h2>Achievements</h2>
-    ${ACHIEVEMENTS.map(g => `<div class="label" style="margin:14px 2px 6px">${esc(g.group)}</div><div class="achs">${g.items.map(a => badge(a, s[a[0]])).join("")}</div>`).join("")}
-    <div class="dim small" style="margin:8px 2px">Achievements count every league you play in. They're just for fun: no prizes.</div>
+    ${ACHIEVEMENTS.map(g => `<div class="label" style="margin:14px 2px 6px">${esc(g.group)}</div>${g.note ? `<div class="dim small" style="margin:-2px 2px 6px">${esc(g.note)}</div>` : ""}<div class="achs">${g.items.map(a => badge(a, s[a[0]])).join("")}</div>`).join("")}
+    <div class="dim small" style="margin:8px 2px">Achievements count every league you play in, the universal market included. Once earned, they stay earned. They're just for fun: no prizes.</div>
     <h2>Settings</h2>
     <div class="card"><div class="label">Appearance</div>
       <div class="bar" id="theme">${THEMES.map(([k, l]) => `<button class="chip${k === choice ? " on" : ""}" data-theme="${k}">${l}</button>`).join("")}</div></div>

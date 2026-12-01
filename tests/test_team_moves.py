@@ -12,6 +12,7 @@ from unittest import mock
 from helpers import ROOT, FakeFeed, eastern, new_market
 from adapters import espn_nfl as E
 from engine import ledger as L, nightly as N, robot
+from engine.online import OnlineError
 
 
 class TeamFeed(FakeFeed):
@@ -279,8 +280,42 @@ class RobotSurvivesOddRosters(unittest.TestCase):
         self.assertTrue(any(s.startswith("Teams not checked this run:") and "shape" in s for s in said), said)
         self.assertEqual(p.updates, [])
         self.assertEqual(p.rpcs[0], "end_leagues")
+        self.assertEqual(p.rpcs[1], "award_all_achievements")
         self.assertIn("check_league", p.rpcs)
         self.assertEqual(p.rpcs[-1], "robot_finish")
+
+
+class AchievementsNeverStopARun(unittest.TestCase):
+    def test_a_failed_award_is_logged_and_the_run_goes_on(self):
+        class Refuses(OddProject):
+            def rpc(self, name, **args):
+                if name == "award_all_achievements":
+                    self.rpcs.append(name)
+                    raise OnlineError("404: function not found")
+                return super().rpc(name, **args)
+        p, said = Refuses(), []
+        with mock.patch.object(robot, "mirror", lambda project, season: (new_market(), set())), \
+                mock.patch.object(robot, "push_schedule", lambda *a: 0), \
+                mock.patch.object(N, "sync_schedule", lambda *a, **k: None), \
+                mock.patch.object(N, "days_to_process", lambda *a: []):
+            code = robot.run(p, "nfl-2026", None, eastern(2026, 9, 16, 4), log=said.append)
+        self.assertEqual(code, 0)
+        self.assertTrue(any(s.startswith("Achievements not awarded this run:") for s in said), said)
+        self.assertIn("check_league", p.rpcs)
+        self.assertEqual(p.rpcs[-1], "robot_finish")
+
+    def test_awards_in_batches_until_done(self):
+        class Awards(OddProject):
+            batches = [{"players": 4, "new": 3, "next": "u4"}, {"players": 3, "new": 0, "next": None}]
+
+            def rpc(self, name, **args):
+                super().rpc(name, **args)
+                self.args = getattr(self, "args", []) + [args]
+                return self.batches.pop(0)
+        p, said = Awards(), []
+        self.assertEqual(robot.award_achievements(p, said.append), {"players": 7, "new": 3})
+        self.assertEqual(p.args, [{"p_after": None}, {"p_after": "u4"}])
+        self.assertEqual(said, ["Achievements: 3 new across 7 player(s)."])
 
 
 class SameRuleOnlineAndOffline(unittest.TestCase):

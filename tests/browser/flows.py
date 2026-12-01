@@ -557,6 +557,16 @@ class Run:
         check(not problems, f"me (light): {problems[:6]}")
         t.click('#theme [data-theme="dark"]')
         t.wait("document.documentElement.dataset.theme === 'dark'", 5, "dark appearance")
+        # Achievements come from the server's stored rows (011): this player has traded, so Opening Bell is earned
+        # with a date, and the universal group shows.
+        got = t.eval("""(() => { const b = document.querySelector('[data-ach="first-trade"]');
+          return [!!b && b.classList.contains('got'), b ? b.innerText : '', !!document.querySelector('[data-ach="u-debut"]'),
+                  document.body.innerText.includes('Universal market')]; })()""")
+        check(got[0] and "Earned" in got[1], f"Opening Bell isn't shown as earned: {got[1][:120]!r}")
+        check(got[2] and got[3], "The universal-market achievements don't show.")
+        stored = online.sql(f"select count(*) as n from public.achievements a join auth.users u on u.id = a.user_id "
+                            f"where u.email = {online.lit(self.me_email)} and a.achievement_id = 'first-trade'")
+        check(stored and stored[0]["n"] == 1, "Opening Bell isn't stored on the server.")
 
     def b17(self):
         t = self.tab

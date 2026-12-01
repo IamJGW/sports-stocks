@@ -28,7 +28,21 @@ def tables():
 class Migrations(unittest.TestCase):
     def test_files_are_numbered_in_order(self):
         names = sorted(f for f in os.listdir(MIGRATIONS) if f.endswith(".sql"))
-        self.assertEqual([int(n[:3]) for n in names], list(range(1, len(names) + 1)))
+        numbers = [int(n[:3]) for n in names]
+        # 009_indexes.sql (branch indexes) and 010_seasons_per_league.sql (branch nba-nhl) land on live after 011, so
+        # until those branches are merged this one may skip their numbers.
+        held_elsewhere = {9, 10} - set(numbers)
+        self.assertEqual(numbers, [n for n in range(1, len(names) + len(held_elsewhere) + 1) if n not in held_elsewhere])
+
+    def test_achievements_are_read_only_for_phones(self):
+        self.assertIn("refresh_my_achievements", {line.split("#")[0].strip()
+                                                  for line in open(os.path.join(ROOT, "db", "phone_functions.txt"))})
+        self.assertNotIn("award_all_achievements", open(os.path.join(ROOT, "db", "phone_functions.txt")).read())
+        self.assertIn("using (user_id = (select auth.uid()))", SQL)
+        self.assertRegex(SQL, r"grant execute on function public\.award_all_achievements\(uuid\) to service_role;")
+        body = re.search(r"create function private\.award_achievements.*?end \$\$;", SQL, re.S).group(0).lower()
+        self.assertNotRegex(body, r"\b(delete|update|truncate)\b")
+        self.assertIn("on conflict do nothing", body)
 
     def test_every_table_has_row_level_security(self):
         for t in tables():

@@ -8,7 +8,7 @@ time; the database recounts the shares before inserting them, and the robot read
 
 Every run, in order: bring the schedule up to date; each day not yet processed (a day that can't be paid stops the
 run and holds back the days after it); move traded athletes to their new team (when rosters is on); close leagues
-past their end date; the daily self-check in every league;
+past their end date; award achievements (a failure is only logged); the daily self-check in every league;
 the status row the banner reads. Returns 0 when all is well, 1 when it stopped (the status row and output say why).
 """
 import json
@@ -212,6 +212,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
         ended = project.rpc("end_leagues", p_today=today)
         if ended:
             log(f"Leagues ended: {len(ended)}.")
+        award_achievements(project, log)
         bad = []
         for m in leagues_to_check(project, season, now):
             bad += [f"league {m}: {p['problem']} ({p['detail']})" for p in project.rpc("check_league", p_market=m)]
@@ -228,6 +229,29 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
         raise
     _finish(project, season, stopped_on, reason, log)
     return 1 if reason else 0
+
+
+def award_achievements(project, log=print):
+    """Badges for everyone (award_all_achievements in db/migrations/011_achievements.sql), after the day's payouts and
+    after leagues close. Its own calls, not part of robot_day: each does a few seconds' worth of players and says where
+    it stopped. If one fails, the run says so and carries on. Returns {players, new}, or None after a failure."""
+    done, after = {"players": 0, "new": 0}, None
+    try:
+        for _ in range(500):
+            got = project.rpc("award_all_achievements", p_after=after)
+            done["players"] += got["players"]
+            done["new"] += got["new"]
+            after = got.get("next")
+            if not after:
+                break
+        else:
+            raise Stopped("still going after 500 calls")
+    except Exception as e:  # noqa: BLE001 - badges never stop a run
+        log(f"Achievements not awarded this run: {type(e).__name__}: {e}")
+        return None
+    if done["new"]:
+        log(f"Achievements: {done['new']} new across {done['players']} player(s).")
+    return done
 
 
 def _finish(project, season, stopped_on, reason, log):
