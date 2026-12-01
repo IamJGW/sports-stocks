@@ -150,6 +150,34 @@ class GoalWithoutAShot(unittest.TestCase):
         self.assertTrue(any("Kevin Lankinen" in x for x in H.parse_game(raw)["problems"]))
 
 
+class TeamsWithNoListedAthlete(unittest.TestCase):
+    """No NHL athlete on Calgary or Vancouver is listed for 2026-27, so CGY at VAN (3 Oct) names none and that's
+    right. A game with a team that has listed athletes must still name one (else the ids have stopped matching)."""
+
+    class Feed:
+        FeedError = Exception
+
+        def __init__(self, teams):
+            self.teams = teams
+
+        def game_summary(self, gid, offline=False):
+            return gid
+
+        def parse_game(self, raw):
+            return {"final": True, "teams": self.teams, "problems": [], "lines": {"999": {}}}
+
+    def check(self, away, home):
+        from engine import nightly as N
+        g = {"id": "g1", "status": "STATUS_FINAL", "home": home, "away": away}
+        return N.check_game(g, self.Feed([away, home]), {"nhl-2027:1"}, True, {"EDM", "DAL"})[0]
+
+    def test_two_teams_without_listed_athletes_pass(self):
+        self.assertEqual(self.check("CGY", "VAN"), [])
+
+    def test_a_team_with_listed_athletes_must_name_one(self):
+        self.assertTrue(any("no listed athlete" in x for x in self.check("EDM", "VAN")))
+
+
 class RealNightRobot(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

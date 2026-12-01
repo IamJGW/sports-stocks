@@ -54,8 +54,9 @@ def fetch_day(conn, day, feed, offline=False, set_aside=()):
                          (day, *SKIPPED)).fetchall()
     parsed, problems = [], []
     listed = {r["id"] for r in conn.execute("SELECT id FROM athletes")}
+    teams = {r["team"] for r in conn.execute("SELECT DISTINCT team FROM athletes")}
     for g in games:
-        found, p = check_game(g, feed, listed, offline)
+        found, p = check_game(g, feed, listed, offline, teams)
         if found and g["id"] in set_aside:
             continue
         problems += found
@@ -66,8 +67,10 @@ def fetch_day(conn, day, feed, offline=False, set_aside=()):
     return parsed
 
 
-def check_game(g, feed, listed, offline):
-    """One game's problems (none: an empty list) and its parsed box score (None if there isn't one)."""
+def check_game(g, feed, listed, offline, teams=None):
+    """One game's problems (none: an empty list) and its parsed box score (None if there isn't one). teams: the teams
+    with a listed athlete; a game between two teams with none (NHL: Calgary and Vancouver in 2026-27) needn't name
+    one, but any other game must, or the athlete ids have stopped matching."""
     if g["status"] != "STATUS_FINAL":
         return [f"{g['away']} at {g['home']} isn't final yet ({g['status']})."], None
     try:
@@ -80,7 +83,8 @@ def check_game(g, feed, listed, offline):
     if sorted(p["teams"]) != sorted([g["home"], g["away"]]):
         problems.append(f"Game {g['id']}: box score is for {p['teams']}, schedule says {g['away']} at {g['home']}.")
     problems += [f"{g['away']} at {g['home']}: {x}" for x in p["problems"]]
-    if not any(aid in listed for aid in p["lines"]):
+    has_listed = teams is None or g["home"] in teams or g["away"] in teams
+    if has_listed and not any(aid in listed for aid in p["lines"]):
         problems.append(f"{g['away']} at {g['home']}: no listed athlete appears in the box score.")
     return problems, p
 
