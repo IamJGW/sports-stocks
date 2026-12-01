@@ -30,6 +30,10 @@ similar to QQQ and add just those flags for if an index is drifting outside of t
   unchanged, all 109 still $100) and capped weights from that evening's fair values, after the database's own check
   accepted them, in one transaction under the robot's lock. Otherwise the NFL indexes would have kept listing weights
   until Friday 4 Dec. `tools/index_check.py` treats a day-null update as a reweight (NAV must not move).
+- **Tickers end in the sport (014, same evening):** HOU.X was both the Texans and the Rockets, and the site opened the
+  first it found (Justin: clicking the Texans opened the Rockets). Now HOU.NFL, HOU.NBA, EAST.NHL. Renamed in place;
+  trades and weights use ids. Still open: next season's indexes (nfl-2027) will reuse HOU.NFL, and the universal
+  market trades every season, so a season-end plan must retire or rename the old ones (the same holds for athletes).
 - **Drift flags:** a unit value outside $25-$400 (`watch_nav`) is flagged, never changed: a line in the robot's log
   and a warning on the GitHub run (`engine/robot.index_watch`), `outside_usual_range` in the report's index lines, and
   `tools/index_check.py live --watch`, which the daily games cycle runs and posts to the CEO Desk as a flag. Splits
@@ -39,7 +43,7 @@ similar to QQQ and add just those flags for if an index is drifting outside of t
 
 - **Migration `012_index_units.sql`** (not 009: the basket 009 never shipped, 010 and 011 were taken, and a new name
   means no database can mistake it for the old file). Each index is a row in `athletes` with `index_group` set,
-  ticker `CODE.X`, team `INDEX`, start $100, `step_shares` = $5,000 x members at listing / $100. `index_updates`
+  ticker `CODE.SPORT` (HOU.NFL; `.X` until 014, the same evening), team `INDEX`, start $100, `step_shares` = $5,000 x members at listing / $100. `index_updates`
   (one row per index per update: NAV, members) and `index_weights` (shares per unit) are final rows.
   `payouts` may now point at an index row instead of a stat line (a trigger keeps the rule for athletes).
 - **Which indexes:** NFL, NBA and NHL, every conference and division with members and every team with 4+ listed

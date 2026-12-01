@@ -2,7 +2,7 @@
 box-score feed. Skipped without the test project's keys.
 
 A pretend NFL season 'zz-index': four athletes on HOU, two on IND (real team codes, so the real groups list them:
-the Texans index HOU.X, the AFC South AFCS.X and the AFC AFC.X; the Colts have too few for a team index). A pretend
+the Texans index HOU.NFL, the AFC South AFCS.NFL and the AFC AFC.NFL; the Colts have too few for a team index). A pretend
 day: a unit is one holding and touches no athlete; any game of the sport closes every index until the update; a
 waiting order fills overnight at the new NAV; an athlete who plays for HOU joins its index at the update; unit holders
 at kickoff are paid units x (shares per unit x per-share payouts); tools/index_check.py finds nothing wrong; and the
@@ -110,8 +110,8 @@ class IndexUnits(unittest.TestCase):
 
     def test_a_listed_from_the_real_groups(self):
         rows = {a["id"]: a for a in self.p.select("athletes", season_id=f"eq.{SEASON}", index_group="not.is.null")}
-        self.assertEqual(set(rows), {HOU, AFCS, AFC})       # no IND.X: two Colts are too few for a team index
-        self.assertEqual({rows[i]["ticker"] for i in rows}, {"HOU.X", "AFCS.X", "AFC.X"})
+        self.assertEqual(set(rows), {HOU, AFCS, AFC})       # no IND.NFL: two Colts are too few for a team index
+        self.assertEqual({rows[i]["ticker"] for i in rows}, {"HOU.NFL", "AFCS.NFL", "AFC.NFL"})
         for i, x in rows.items():
             self.assertEqual((x["team"], x["grp"], x["start_price"]), ("INDEX", "INDEX", 100))
             first = self.p.select("index_updates", index_id=f"eq.{i}", seq="eq.1")[0]
@@ -212,7 +212,7 @@ class IndexUnits(unittest.TestCase):
             self.assertAlmostEqual(ind[HOU], want, delta=1e-12 * want)
         self.assertIn(AFCS, ind)                                        # the AFC South holds IX6 and IX5
         report = self.p.select("reports", market_id=f"eq.{m}", day=f"eq.{t1.isoformat()}")[0]["body"]
-        line = [x for x in report["indexes"] if x["ticker"] == "HOU.X"][0]
+        line = [x for x in report["indexes"] if x["ticker"] == "HOU.NFL"][0]
         self.assertAlmostEqual(line["nav"], nav_t1, delta=1e-9 * nav_t1)
 
         problems, n = index_check.check_season(self.p, SEASON, log=lambda *_: None)

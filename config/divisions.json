@@ -1,5 +1,5 @@
 {
-  "_note": "Team, division and conference indexes (INDEXES.md). Team codes are ESPN's, as in data/listed_*.csv. Codes become tickers (HOU.X, AFCE.X), so a division code never equals a team code (Atlantic is ATC, not ATL). Changing this file means a new migration: tests/test_indexes.py checks 012 matches it. max_weight: no athlete above this share of a unit's value (weights follow fair value, QQQ-style). watch_nav: a unit value outside this range is flagged by the robot and tools/index_check.py.",
+  "_note": "Team, division and conference indexes (INDEXES.md). Team codes are ESPN's, as in data/listed_*.csv. Codes become tickers with the sport (HOU.NFL, AFCE.NFL), so a division code never equals a team code (Atlantic is ATC, not ATL). Changing this file means a new migration: tests/test_indexes.py checks 012 matches it. max_weight: no athlete above this share of a unit's value (weights follow fair value, QQQ-style). watch_nav: a unit value outside this range is flagged by the robot and tools/index_check.py.",
   "min_team_members": 4,
   "max_weight": 0.25,
   "watch_nav": [

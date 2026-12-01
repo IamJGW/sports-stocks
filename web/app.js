@@ -36,7 +36,7 @@ async function loadAthletes() {
   return athletes;
 }
 const byTicker = async t => (await loadAthletes()).find(a => a.ticker === t);
-// Index units (INDEXES.md): an index is a row like an athlete's (ticker HOU.X), held as units priced at its NAV.
+// Index units (INDEXES.md): an index is a row like an athlete's (ticker HOU.NFL), held as units priced at its NAV.
 const isIndex = a => !!(a && a.index_group);
 const label = a => isIndex(a) ? `${a.name} index` : a.name;
 const KIND = { team: "Team", division: "Division", conference: "Conference" };

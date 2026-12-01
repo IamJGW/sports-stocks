@@ -593,7 +593,7 @@ class Run:
         t.hash("#/market")
         t.wait_for('#kind [data-k="indexes"]')
         t.click('#kind [data-k="indexes"]')
-        t.wait_for('a.row[href$=".X"]')
+        t.wait_for('a.row[href$=".NFL"]')
         listed = self.b.rpc("index_list", p_market=self.league)
         nfl = [x for x in listed if x["sport"] == "NFL" and x["kind"] == "team"]
         check(nfl, "index_list has no NFL team index.")

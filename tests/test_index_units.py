@@ -151,7 +151,7 @@ class RobotRows(unittest.TestCase):
         self.mem = [r["id"] for r in rows if r["team"] == self.team]
         self.assertGreaterEqual(len(self.mem), 2)
         fv = {r["id"]: r["fair_value"] for r in rows}
-        self.index = {"id": "nfl-2026:ix-nfl-team-" + self.team, "ticker": self.team + ".X", "name": "Test",
+        self.index = {"id": "nfl-2026:ix-nfl-team-" + self.team, "ticker": self.team + ".NFL", "name": "Test",
                       "teams": {self.team}, "nav": 100.0,
                       "weights": {a: 100.0 / (len(self.mem) * fv[a]) for a in self.mem}}
         feed = FakeFeed()
@@ -195,6 +195,13 @@ class Migration(unittest.TestCase):
             teams = {g[3] for g in gs if g[2] == "team"}
             self.assertEqual(len(codes), len(set(codes)), sport)
             self.assertFalse({g[3] for g in gs if g[2] != "team"} & teams, sport)
+
+    def test_tickers_are_unique_across_sports(self):
+        # 014: HOU.X was both the Texans and the Rockets; the sport in the ticker keeps a multi-sport league apart.
+        tickers = [f"{g[3]}.{g[1]}" for g in IG.groups()]
+        self.assertEqual(len(tickers), len(set(tickers)))
+        sql = open(os.path.join(ROOT, "db", "migrations", "014_index_tickers_by_sport.sql")).read()
+        self.assertIn("g.code || '.' || g.sport", sql)
 
     def test_robot_day_is_untouched_and_wrapped(self):
         self.assertNotIn("function public.robot_day(", SQL)
