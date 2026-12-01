@@ -25,6 +25,11 @@ similar to QQQ and add just those flags for if an index is drifting outside of t
 - **What it changes:** on the Mac save (4-5 athletes a team) team indexes stay near equal, with stars at the 25% cap
   (Stroud and Collins in the Texans). Divisions and conferences lean to stars: Mahomes is 12% of the AFC West (equal
   6.2%). Texans example: $97.17 and $1.344 on 18 Oct as before; from Harrison's arrival $95.54 (equal $95.33).
+- **Reweighted at once on live (1 Dec, ~21:45 UTC, Justin: "Can we just go ahead and update them now?"):**
+  `tools/index_reweight.py` wrote one index_updates row per index with day null (a reweight between updates, NAV
+  unchanged, all 109 still $100) and capped weights from that evening's fair values, after the database's own check
+  accepted them, in one transaction under the robot's lock. Otherwise the NFL indexes would have kept listing weights
+  until Friday 4 Dec. `tools/index_check.py` treats a day-null update as a reweight (NAV must not move).
 - **Drift flags:** a unit value outside $25-$400 (`watch_nav`) is flagged, never changed: a line in the robot's log
   and a warning on the GitHub run (`engine/robot.index_watch`), `outside_usual_range` in the report's index lines, and
   `tools/index_check.py live --watch`, which the daily games cycle runs and posts to the CEO Desk as a flag. Splits

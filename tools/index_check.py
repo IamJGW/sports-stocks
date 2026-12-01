@@ -83,6 +83,15 @@ def check_season(p, season, log=print):
             u, prev = ups[x["id"]][seq], ups[x["id"]][seq - 1]
             w = wts.get((x["id"], seq - 1), {})
             day = u["day"]
+            if day is None:
+                # A reweight between updates (tools/index_reweight.py): no games, so the NAV must not move. Its
+                # weights were checked by the database when they went in.
+                n_updates += 1
+                if not close(u["nav"], prev["nav"]):
+                    problems.append(f"{x['ticker']} reweight {seq}: NAV {prev['nav']} became {u['nav']}")
+                if len(wts.get((x["id"], seq), {})) != u["members"]:
+                    problems.append(f"{x['ticker']} reweight {seq}: weights don't match {u['members']} members")
+                continue
             fair = {a: fv[(day, a)] for a in set(w) | set(wts.get((x["id"], seq), {}))}
             gids = by_moment.get(ts(u["at"]), [])
             if not gids:
