@@ -26,6 +26,7 @@ class RandomRun(unittest.TestCase):
         for ph in players[1:]:
             ph.rpc("join_league", p_code=got["join_code"], p_display_name=f"P{ph.n}")
         rng = random.Random(1029)
+        self.fair = {x: 50.0 for x in ATHLETES}  # what this run set; anything else means another run touched them
         in_game = False
         counts = {"filled": 0, "refused": 0}
         try:
@@ -34,7 +35,8 @@ class RandomRun(unittest.TestCase):
                 r = rng.random()
                 try:
                     if r < 0.05:
-                        online.set_fair_value(a, round(rng.uniform(40, 60), 2))
+                        self.fair[a] = round(rng.uniform(40, 60), 2)
+                        online.set_fair_value(a, self.fair[a])
                         robot.rpc("sweep_league", p_market=m)
                     elif r < 0.08 and not in_game:
                         online.kick_off("CCC")
@@ -80,6 +82,8 @@ class RandomRun(unittest.TestCase):
         ask = book["asks"][0]["price"] if book["asks"] else None
         mm = book["market_maker"]
         where = f"step {step}, {a}: {book}"
+        # On 1 Nov a second test run reset this fair value to $50 mid-run, and it looked like a matching bug.
+        self.assertEqual(mm["fair_value"], self.fair[a], f"another run changed the pretend season. {where}")
         if bid is not None and ask is not None:
             self.assertLess(bid, ask, where)
         if bid is not None:

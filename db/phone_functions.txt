@@ -10,3 +10,6 @@ order_book
 my_account
 leaderboard
 market_list
+account_history
+universal_market
+join_universal

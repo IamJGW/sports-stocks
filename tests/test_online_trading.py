@@ -128,7 +128,13 @@ class Trading(unittest.TestCase):
         self.assertEqual(acct["cash_cents"], START - MM.buy_cost_cents(50.0, 0, 250, 100.0, online.MM)
                          + MM.sell_proceeds_cents(50.0, 250, 100, 100.0, online.MM))
         self.assertEqual(acct["holdings"][0]["shares"], 150)
-        self.assertEqual(acct["holdings"][0]["value_cents"], MM.sell_proceeds_cents(50.0, 150, 150, 100.0, online.MM))
+        if "sell_now_cents" not in acct:  # migration 008 isn't on this project yet: holdings at the selling price
+            self.assertEqual(acct["holdings"][0]["value_cents"], MM.sell_proceeds_cents(50.0, 150, 150, 100.0, online.MM))
+            return
+        self.assertEqual(acct["holdings"][0]["value_cents"], 150 * 5000)  # fair value (since 008)
+        self.assertEqual(acct["holdings"][0]["sell_cents"], MM.sell_proceeds_cents(50.0, 150, 150, 100.0, online.MM))
+        self.assertEqual(acct["net_worth_cents"], acct["cash_cents"] + 150 * 5000)
+        self.assertEqual(acct["sell_now_cents"], acct["cash_cents"] + acct["holdings"][0]["sell_cents"])
         book = self.p[0].rpc("order_book", p_market=m, p_athlete=A1)["market_maker"]
         self.assertEqual(book["sells_from_cents"], MM.buy_cost_cents(50.0, 150, 1, 100.0, online.MM))
 
@@ -299,15 +305,20 @@ class Trading(unittest.TestCase):
 
     # ---- the leaderboard
 
-    def test_leaderboard_values_holdings_at_the_market_makers_selling_price(self):
+    def test_leaderboard_values_holdings_at_fair_value_and_shows_selling_price(self):
         m = self.league(2)
         cost = self.market(self.p[0], m, A1, "buy", 100)["cents"]
         self.in_game()  # so the market maker can't fill the silly bid below
         self.order(self.p[1], m, A1, "buy", "limit", 100, 9000)  # a silly bid doesn't raise anyone's worth
         board = {r["display_name"]: r for r in self.p[1].rpc("leaderboard", p_market=m)}
         value = MM.sell_proceeds_cents(50.0, 100, 100, 100.0, online.MM)
-        self.assertEqual(board["P1"]["net_worth_cents"], START - cost + value)
+        if "sell_now_cents" not in board["P1"]:  # migration 008 isn't on this project yet
+            self.assertEqual(board["P1"]["net_worth_cents"], START - cost + value)
+            return
+        self.assertEqual(board["P1"]["net_worth_cents"], START - cost + 100 * 5000)  # fair value $50 (since 008)
+        self.assertEqual(board["P1"]["sell_now_cents"], START - cost + value)
         self.assertEqual(board["P2"]["net_worth_cents"], START)
+        self.assertEqual(board["P2"]["sell_now_cents"], START)
 
     # ---- found in the step 3 review (2026-10-29)
 
