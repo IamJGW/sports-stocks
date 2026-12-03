@@ -197,3 +197,19 @@ body.out nav.tabs { display:none; }
 /* Sports to trade, when creating a league (several-sport leagues, db/migrations/010) */
 .cseason { width:20px; height:20px; font-size:16px; accent-color:var(--accent); vertical-align:middle; margin:0 4px 0 0; }
 label:has(> .cseason) { display:inline-flex; align-items:center; min-height:36px; margin-right:14px; }
+
+/* ---- Buy and sell sheet, morning report (first-look answers) */
+.own { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+.own > div { background:var(--card2); border-radius:12px; padding:10px 12px; min-width:0; }
+.own span { display:block; font-size:12px; }
+.own b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+#how { margin:0 2px; min-height:38px; }
+.kv > span.hint:nth-child(odd) { grid-column:1 / -1; }
+.kv b.total { font-size:20px; }
+td a.sellgo { display:inline-flex; align-items:center; margin-top:6px; text-decoration:none; }
+details.more > summary { font-weight:600; font-size:14px; color:var(--accent); min-height:44px; padding:12px 2px; }
+.youday { margin:0 2px; }
+@media (max-width:440px) {   /* the holdings table fits a phone: no initials, tighter columns */
+  table.holds .av { display:none; }
+  table.holds th, table.holds td { padding-left:3px; padding-right:3px; font-size:13px; }
+}
