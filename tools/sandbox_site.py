@@ -1,59 +1,34 @@
 #!/usr/bin/env python3
-"""Opens the web site on THIS Mac only, wired to the SANDBOX Supabase project (the one named "live" in config/online.json).
+"""Opens the web site on THIS Mac only, wired to the TEST Supabase project (the one named "test" in config/online.json).
 
     python3 tools/sandbox_site.py            # http://localhost:8675
 
-Why: from Nov 2026 the project named "test" is the PLAYTEST SERVER (the published site and the nightly robot use it).
-The empty project named "live" is the SANDBOX for trying changes. This serves web/ unchanged except that /config.js
-is swapped for the sandbox's address, so nothing you click here can touch the playtesters' data. It does not edit
-web/config.js and publishes nothing. See SERVER_ROLES.md.
+Why: since the 1 Dec 2026 switch the project named "live" is where friends play (web/config.js and the nightly robot
+use it). The project named "test" is for trying changes. This serves web/ unchanged except that /config.js is swapped
+for the test project's address, so nothing you click here can touch the friends' game. It refuses to start if that
+address is ever the live project's. It does not edit web/config.js and publishes nothing. See SERVER_ROLES.md.
+(The file keeps its old name so older notes still work.)
 """
-import json
 import os
 import sys
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from tools import live_guard  # noqa: E402
+
 WEB = os.path.join(ROOT, "web")
 PORT = 8675
 
 
 def sandbox_config():
-    with open(os.path.join(ROOT, "config", "online.json")) as f:
-        c = json.load(f)
-    box = c["live"]  # the sandbox keeps its old name in the code; see SERVER_ROLES.md
-    return ("// Served by tools/sandbox_site.py: SANDBOX project, never the playtest server.\n"
-            "window.SS = %s;\n" % json.dumps({"url": box["url"], "key": box["publishable_key"],
-                                              "season": c.get("season", "nfl-2026")}))
-
-
-class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *a, **kw):
-        super().__init__(*a, directory=WEB, **kw)
-
-    def do_GET(self):
-        if self.path.split("?")[0] == "/config.js":
-            data = sandbox_config().encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/javascript")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(data)
-            return
-        return super().do_GET()
-
-    def end_headers(self):
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-
-    def log_message(self, fmt, *args):
-        pass
+    """The /config.js this site serves: the test project's (stops if it would be live's)."""
+    return live_guard.test_config_js("tools/sandbox_site.py, the TEST project, never live")
 
 
 if __name__ == "__main__":
-    print(f"SANDBOX site at http://localhost:{PORT}  (uses the sandbox project, not the playtest server; Ctrl+C to stop)")
+    server = live_guard.serve(WEB, PORT)
+    print(f"TEST site at http://localhost:{PORT}  (uses the test project, never the live one; Ctrl+C to stop)")
     try:
-        ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+        server.serve_forever()
     except KeyboardInterrupt:
         sys.exit(0)

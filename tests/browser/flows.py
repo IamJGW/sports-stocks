@@ -1,8 +1,8 @@
 """The browser flows in MILESTONE_ACCEPTANCE.md, in real Chrome at desktop and iPhone size.
 
-  python3 tests/browser/flows.py                                 local, both sizes
-  python3 tests/browser/flows.py --target live                   https://iamjgw.github.io/sports-stocks/, both sizes
+  python3 tests/browser/flows.py                                 local, both sizes, on the TEST project
   python3 tests/browser/flows.py --viewport iphone --only B08    one size, one flow (plus sign-in and a league)
+  python3 tests/browser/flows.py --target live                   REFUSED since 1 Dec 2026 (see below)
 
 Screenshots and results go to checks/browser/. The exit code is the number of failed flows.
 
@@ -11,15 +11,18 @@ and the code comes from Supabase's admin generate_link. On the public site a per
 Chrome window this opens; everything after that is scripted, and the sign-in stays in a named profile between runs.
 
 The second player is a fake tester calling the same database functions the page calls. Everything runs against the
-TEST project; this file never reads the live project's keys.
+TEST project; this file never reads the live project's keys. Locally it serves web/ with /config.js swapped for the
+test project's (web/config.js itself points at the live project, where friends play), checks the served page before
+any flow, and blocks the live project's address inside Chrome. --target live, the public site, is refused: since the
+1 Dec switch that site is the friends' live game, and these flows sign up testers, make leagues and trade.
 """
 import argparse
 import json
 import os
 import re
 import secrets
-import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -29,11 +32,12 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import online  # noqa: E402
 from chrome import Chrome, Failed  # noqa: E402
 from engine import ledger as L  # noqa: E402
+from tools import live_guard  # noqa: E402
 
 ROOT = online.ROOT
 WEB = os.path.join(ROOT, "web")
 OUT = os.path.join(ROOT, "checks", "browser")
-LIVE_URL = "https://iamjgw.github.io/sports-stocks/"
+LIVE_URL = "https://iamjgw.github.io/sports-stocks/"  # the friends' site: refused (see main)
 PORT = 8671
 SEASON = "nfl-2026"
 HUMAN_WAIT = 20 * 60  # seconds a person gets to find the email and type the code
@@ -305,9 +309,11 @@ class Run:
         t.hash("#/market")
         t.wait_for("a.row")
         rows = self.b.rpc("market_list", p_market=self.league)
-        by_id = {a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{SEASON}")}
         traded = [r for r in rows if r["last_cents"] is not None]
         check(traded, "The market list shows no trades although this run made some.")
+        # The list holds every season the league trades (and the indexes), not only nfl-2026: look them up by id.
+        ids = sorted({r["athlete_id"] for r in traded + rows[:4]})
+        by_id = {a["id"]: a for a in self.db.select("athletes", id="in.(%s)" % ",".join(json.dumps(i) for i in ids))}
         for r in traded + rows[:4]:
             a = by_id[r["athlete_id"]]
             line = t.text(f'a.row[href="#/athlete/{a["ticker"]}"]')
@@ -649,6 +655,7 @@ def run_viewport(args, viewport, base, results):
     profile = os.path.expanduser(f"~/.config/sports-stocks/chrome-{viewport}") if live else None
     chrome = Chrome(headless=not (live or args.headed), profile=profile)
     tab = chrome.tab(viewport)
+    tab.send("Network.setBlockedURLs", {"urls": [f"*{live_guard.host('live')}*"]})  # belt and braces: never live
     run = Run(args.target, viewport, base, tab, args.web)
     broken = False
     try:
@@ -685,6 +692,17 @@ def run_viewport(args, viewport, base, results):
         chrome.close()
 
 
+def check_served(base):
+    """Stop before any flow if the page at base would talk to the live project (or to nothing we know)."""
+    with urllib.request.urlopen(base + "config.js", timeout=10) as r:
+        js = r.read().decode()
+    h = live_guard.config_host(js)
+    if not h or live_guard.is_live(h) or h != live_guard.host("test"):
+        sys.exit(f"Refused: the page at {base} points at {h or 'no project'}, not the test project. "
+                 "The flows never run against the live project, where friends play.")
+    return h
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=["local", "live"], default="local")
@@ -694,20 +712,20 @@ def main():
     ap.add_argument("--web", default=WEB, help="folder to serve locally, to prove a flow fails on a broken copy")
     args = ap.parse_args()
     args.only = set(args.only.split(",")) if args.only else None
-    server = None
-    base = LIVE_URL
-    if args.target == "local":
-        server = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1", "--directory", args.web],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        base = f"http://127.0.0.1:{PORT}/"
-        time.sleep(0.5)
+    if args.target == "live":
+        sys.exit("Refused: the public site has used the live project, where friends play, since 1 Dec 2026. The flows "
+                 "sign up testers, make leagues and trade, so they run only locally on the test project.")
+    server = live_guard.serve(args.web, PORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{PORT}/"
     results = []
     try:
+        print(f"Page served at {base}, wired to {check_served(base)} (the test project).", flush=True)
         for vp in (["desktop", "iphone"] if args.viewport == "both" else [args.viewport]):
             run_viewport(args, vp, base, results)
     finally:
-        if server:
-            server.terminate()
+        server.shutdown()
+        server.server_close()
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{args.target}-results.json"), "w") as f:
         json.dump({"finished": datetime.now(timezone.utc).isoformat(), "base": base, "results": results}, f, indent=1)

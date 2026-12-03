@@ -69,12 +69,16 @@ def main():
     ap.add_argument("--save", default=DEFAULT_SAVE)
     ap.add_argument("--quiet", action="store_true", help="print only a one-line summary per day")
     ap.add_argument("--online", action="store_true")
-    ap.add_argument("--target", choices=["live", "test"], default="live")
+    ap.add_argument("--target", choices=["live", "test"],
+                    help="with --online, required: live is the friends' game (the GitHub robot says --target live)")
     ap.add_argument("--season", help="online season id, or several joined by commas (default: config/online.json)")
     ap.add_argument("--set-aside", metavar="GAME_ID")
     ap.add_argument("--reason")
     args = ap.parse_args()
     if args.online:
+        if not args.target:
+            sys.exit("Refused: say which project with --target test or --target live. Live is where friends play; "
+                     "the nightly robot on GitHub already says --target live.")
         sys.exit(main_online(args))
     if not os.path.exists(args.save):
         sys.exit("No game yet. Start one with: python3 tools/new_game.py")
