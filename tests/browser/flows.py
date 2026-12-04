@@ -1,6 +1,6 @@
 """The browser flows in MILESTONE_ACCEPTANCE.md, in real Chrome at desktop and iPhone size.
 
-  python3 tests/browser/flows.py                                 local, both sizes
+  python3 tests/browser/flows.py                                 local (a temp copy of web/ with the TEST config), both sizes
   python3 tests/browser/flows.py --target live                   https://iamjgw.github.io/sports-stocks/, both sizes
   python3 tests/browser/flows.py --viewport iphone --only B08    one size, one flow (plus sign-in and a league)
 
@@ -18,8 +18,10 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -55,6 +57,28 @@ LAYOUT = """(() => { const out = [], mobile = %s, W = innerWidth, vis = e => { c
     document.querySelectorAll('nav a, button, a.row, a.help, a.back').forEach(e => { if (vis(e) && e.getBoundingClientRect().height < 32) out.push('tap target ' + Math.round(e.getBoundingClientRect().height) + 'px: ' + e.tagName + '.' + e.className + ' ' + e.innerText.slice(0, 16)); });
   }
   return [...new Set(out)]; })()"""
+
+
+def test_copy_of(web):
+    """A temporary copy of web/ whose config.js points at the TEST project, never the live one (web/ itself is not touched).
+    Returns the folder. Refuses (SystemExit) if the copy would still name the live project or not the test one."""
+    cfg = json.load(open(os.path.join(ROOT, "config", "online.json")))
+    live, test = cfg["live"], cfg["test"]
+    folder = tempfile.mkdtemp(prefix="ss-web-test-")
+    dest = os.path.join(folder, "web")
+    shutil.copytree(web, dest)
+    path = os.path.join(dest, "config.js")
+    text = open(path).read()
+    text = re.sub(r'url:\s*"[^"]*"', f'url: "{test["url"]}"', text, count=1)
+    text = re.sub(r'key:\s*"[^"]*"', f'key: "{test["publishable_key"]}"', text, count=1)
+    open(path, "w").write(text)
+    served = open(path).read()
+    if (live["url"] in served or live["publishable_key"] in served or test["url"] not in served
+            or test["publishable_key"] not in served):
+        shutil.rmtree(folder, ignore_errors=True)
+        sys.exit("REFUSED: the config.js that would be served locally is not the TEST project's. "
+                 "A local run must never sign in to or write to the LIVE project.")
+    return dest
 
 
 def today():
@@ -305,7 +329,9 @@ class Run:
         t.hash("#/market")
         t.wait_for("a.row")
         rows = self.b.rpc("market_list", p_market=self.league)
-        by_id = {a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{SEASON}")}
+        by_id = {}   # every season the league's list can hold (nfl, nba, nhl), not only the NFL one
+        for season in online.PUBLIC.get("seasons") or [SEASON]:
+            by_id.update({a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{season}")})
         traded = [r for r in rows if r["last_cents"] is not None]
         check(traded, "The market list shows no trades although this run made some.")
         for r in traded + rows[:4]:
@@ -696,7 +722,10 @@ def main():
     args.only = set(args.only.split(",")) if args.only else None
     server = None
     base = LIVE_URL
+    scratch = None
     if args.target == "local":
+        args.web = test_copy_of(args.web)   # always the test project's config, whatever folder was asked for
+        scratch = os.path.dirname(args.web)
         server = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1", "--directory", args.web],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         base = f"http://127.0.0.1:{PORT}/"
@@ -708,6 +737,8 @@ def main():
     finally:
         if server:
             server.terminate()
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{args.target}-results.json"), "w") as f:
         json.dump({"finished": datetime.now(timezone.utc).isoformat(), "base": base, "results": results}, f, indent=1)
