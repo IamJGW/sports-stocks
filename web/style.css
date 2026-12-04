@@ -97,7 +97,7 @@ label.dim { display:block; margin-top:8px; }
 
 /* Segmented control: Buy | Sell, Market | Limit */
 .seg { display:flex; gap:0; margin-bottom:10px; padding:4px; background:var(--card2); border-radius:99px; }
-.seg .chip { flex:1; text-align:center; border:0; background:none; color:var(--dim); min-height:38px; }
+.seg .chip { flex:1; text-align:center; border:0; background:none; color:var(--dim); min-height:44px; }
 .seg .chip.on { background:var(--card); color:var(--ink); box-shadow:0 1px 3px rgba(0,0,0,.25); }
 .seg .chip.on[data-s="buy"] { background:var(--up); color:var(--on-up); }
 .seg .chip.on[data-s="sell"] { background:var(--down); color:#fff; }
@@ -206,7 +206,7 @@ label:has(> .cseason) { display:inline-flex; align-items:center; min-height:36px
 #how { margin:0 2px; min-height:38px; }
 .kv > span.hint:nth-child(odd) { grid-column:1 / -1; }
 .kv b.total { font-size:20px; }
-td a.sellgo { display:inline-flex; align-items:center; margin-top:6px; text-decoration:none; }
+td a.chip.sellgo { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:56px; margin-top:6px; text-decoration:none; }
 details.more > summary { font-weight:600; font-size:14px; color:var(--accent); min-height:44px; padding:12px 2px; }
 .youday { margin:0 2px; }
 @media (max-width:440px) {   /* the holdings table fits a phone: no initials, tighter columns */
