@@ -203,6 +203,26 @@ class Run:
         t.forget_scripts()
         return code
 
+    def submit_code(self, code, what):
+        """Type the code and press Sign in. Supabase answers 429 (too many sign-in checks from one address) when runs
+        come close together; that is the test project's limit, not the page, so wait it out and press again."""
+        t = self.tab
+        for attempt in range(8):
+            t.fill("#code", code)
+            t.requests.clear()
+            t.click("#ok")
+            end = time.time() + 15
+            while time.time() < end:
+                if t.eval("typeof user !== 'undefined' && user"):
+                    return
+                if any("auth/v1/verify" in u and st == 429 for u, st, _ in t.requests):
+                    break
+                time.sleep(0.15)
+            else:
+                break   # no 429: a real failure, reported below
+            time.sleep(35)
+        t.wait("typeof user !== 'undefined' && user", 5, what)
+
     def b02(self):
         t = self.tab
         if self.signed_in():
@@ -213,9 +233,7 @@ class Run:
         code = self.scripted_code(self.me_email, "magiclink")
         self.shot("B02", "code-screen")
         self.wrong_code()
-        t.fill("#code", f"{code[:3]} {code[3:]}")   # pasted with a space, as some mail apps show it
-        t.click("#ok")
-        t.wait("typeof user !== 'undefined' && user", 15, "a signed-in player")
+        self.submit_code(f"{code[:3]} {code[3:]}", "a signed-in player")   # pasted with a space, as some mail apps show it
         t.wait("location.hash === '#/market' || location.hash === '#/leagues'", 10, "the first screen after sign-in")
         self.shot("B02", "signed-in")
 
@@ -235,9 +253,7 @@ class Run:
         email = f"newbie-{self.stamp}-{self.viewport}@example.com"
         code = self.scripted_code(email, "signup")
         try:
-            t.fill("#code", code)
-            t.click("#ok")
-            t.wait("typeof user !== 'undefined' && user", 15, "the new player signed in")
+            self.submit_code(code, "the new player signed in")
             t.wait("!!document.querySelector('#view .card, #view h2')", 10, "a first screen")
             self.shot("B03", "new-player")
             check(self.signed_in() == email, "Signed in as someone else.")
