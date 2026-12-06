@@ -1,8 +1,8 @@
 """The browser flows in MILESTONE_ACCEPTANCE.md, in real Chrome at desktop and iPhone size.
 
-  python3 tests/browser/flows.py                                 local (a temp copy of web/ with the TEST config), both sizes
-  python3 tests/browser/flows.py --target live                   https://iamjgw.github.io/sports-stocks/, both sizes
+  python3 tests/browser/flows.py                                 local, both sizes, on the TEST project
   python3 tests/browser/flows.py --viewport iphone --only B08    one size, one flow (plus sign-in and a league)
+  python3 tests/browser/flows.py --target live                   REFUSED since 1 Dec 2026 (see below)
 
 Screenshots and results go to checks/browser/. The exit code is the number of failed flows.
 
@@ -11,17 +11,18 @@ and the code comes from Supabase's admin generate_link. On the public site a per
 Chrome window this opens; everything after that is scripted, and the sign-in stays in a named profile between runs.
 
 The second player is a fake tester calling the same database functions the page calls. Everything runs against the
-TEST project; this file never reads the live project's keys.
+TEST project; this file never reads the live project's keys. Locally it serves web/ with /config.js swapped for the
+test project's (web/config.js itself points at the live project, where friends play), checks the served page before
+any flow, and blocks the live project's address inside Chrome. --target live, the public site, is refused: since the
+1 Dec switch that site is the friends' live game, and these flows sign up testers, make leagues and trade.
 """
 import argparse
 import json
 import os
 import re
 import secrets
-import shutil
-import subprocess
 import sys
-import tempfile
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -31,11 +32,12 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import online  # noqa: E402
 from chrome import Chrome, Failed  # noqa: E402
 from engine import ledger as L  # noqa: E402
+from tools import live_guard  # noqa: E402
 
 ROOT = online.ROOT
 WEB = os.path.join(ROOT, "web")
 OUT = os.path.join(ROOT, "checks", "browser")
-LIVE_URL = "https://iamjgw.github.io/sports-stocks/"
+LIVE_URL = "https://iamjgw.github.io/sports-stocks/"  # the friends' site: refused (see main)
 PORT = 8671
 SEASON = "nfl-2026"
 HUMAN_WAIT = 20 * 60  # seconds a person gets to find the email and type the code
@@ -57,28 +59,6 @@ LAYOUT = """(() => { const out = [], mobile = %s, W = innerWidth, vis = e => { c
     document.querySelectorAll('nav a, button, a.row, a.help, a.back').forEach(e => { if (vis(e) && e.getBoundingClientRect().height < 32) out.push('tap target ' + Math.round(e.getBoundingClientRect().height) + 'px: ' + e.tagName + '.' + e.className + ' ' + e.innerText.slice(0, 16)); });
   }
   return [...new Set(out)]; })()"""
-
-
-def test_copy_of(web):
-    """A temporary copy of web/ whose config.js points at the TEST project, never the live one (web/ itself is not touched).
-    Returns the folder. Refuses (SystemExit) if the copy would still name the live project or not the test one."""
-    cfg = json.load(open(os.path.join(ROOT, "config", "online.json")))
-    live, test = cfg["live"], cfg["test"]
-    folder = tempfile.mkdtemp(prefix="ss-web-test-")
-    dest = os.path.join(folder, "web")
-    shutil.copytree(web, dest)
-    path = os.path.join(dest, "config.js")
-    text = open(path).read()
-    text = re.sub(r'url:\s*"[^"]*"', f'url: "{test["url"]}"', text, count=1)
-    text = re.sub(r'key:\s*"[^"]*"', f'key: "{test["publishable_key"]}"', text, count=1)
-    open(path, "w").write(text)
-    served = open(path).read()
-    if (live["url"] in served or live["publishable_key"] in served or test["url"] not in served
-            or test["publishable_key"] not in served):
-        shutil.rmtree(folder, ignore_errors=True)
-        sys.exit("REFUSED: the config.js that would be served locally is not the TEST project's. "
-                 "A local run must never sign in to or write to the LIVE project.")
-    return dest
 
 
 def today():
@@ -345,11 +325,11 @@ class Run:
         t.hash("#/market")
         t.wait_for("a.row")
         rows = self.b.rpc("market_list", p_market=self.league)
-        by_id = {}   # every season the league's list can hold (nfl, nba, nhl), not only the NFL one
-        for season in online.PUBLIC.get("seasons") or [SEASON]:
-            by_id.update({a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{season}")})
         traded = [r for r in rows if r["last_cents"] is not None]
         check(traded, "The market list shows no trades although this run made some.")
+        # The list holds every season the league trades (and the indexes), not only nfl-2026: look them up by id.
+        ids = sorted({r["athlete_id"] for r in traded + rows[:4]})
+        by_id = {a["id"]: a for a in self.db.select("athletes", id="in.(%s)" % ",".join(json.dumps(i) for i in ids))}
         for r in traded + rows[:4]:
             a = by_id[r["athlete_id"]]
             line = t.text(f'a.row[href="#/athlete/{a["ticker"]}"]')
@@ -691,6 +671,7 @@ def run_viewport(args, viewport, base, results):
     profile = os.path.expanduser(f"~/.config/sports-stocks/chrome-{viewport}") if live else None
     chrome = Chrome(headless=not (live or args.headed), profile=profile)
     tab = chrome.tab(viewport)
+    tab.send("Network.setBlockedURLs", {"urls": [f"*{live_guard.host('live')}*"]})  # belt and braces: never live
     run = Run(args.target, viewport, base, tab, args.web)
     broken = False
     try:
@@ -727,6 +708,17 @@ def run_viewport(args, viewport, base, results):
         chrome.close()
 
 
+def check_served(base):
+    """Stop before any flow if the page at base would talk to the live project (or to nothing we know)."""
+    with urllib.request.urlopen(base + "config.js", timeout=10) as r:
+        js = r.read().decode()
+    h = live_guard.config_host(js)
+    if not h or live_guard.is_live(h) or h != live_guard.host("test"):
+        sys.exit(f"Refused: the page at {base} points at {h or 'no project'}, not the test project. "
+                 "The flows never run against the live project, where friends play.")
+    return h
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", choices=["local", "live"], default="local")
@@ -736,25 +728,20 @@ def main():
     ap.add_argument("--web", default=WEB, help="folder to serve locally, to prove a flow fails on a broken copy")
     args = ap.parse_args()
     args.only = set(args.only.split(",")) if args.only else None
-    server = None
-    base = LIVE_URL
-    scratch = None
-    if args.target == "local":
-        args.web = test_copy_of(args.web)   # always the test project's config, whatever folder was asked for
-        scratch = os.path.dirname(args.web)
-        server = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1", "--directory", args.web],
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        base = f"http://127.0.0.1:{PORT}/"
-        time.sleep(0.5)
+    if args.target == "live":
+        sys.exit("Refused: the public site has used the live project, where friends play, since 1 Dec 2026. The flows "
+                 "sign up testers, make leagues and trade, so they run only locally on the test project.")
+    server = live_guard.serve(args.web, PORT)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{PORT}/"
     results = []
     try:
+        print(f"Page served at {base}, wired to {check_served(base)} (the test project).", flush=True)
         for vp in (["desktop", "iphone"] if args.viewport == "both" else [args.viewport]):
             run_viewport(args, vp, base, results)
     finally:
-        if server:
-            server.terminate()
-        if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+        server.shutdown()
+        server.server_close()
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{args.target}-results.json"), "w") as f:
         json.dump({"finished": datetime.now(timezone.utc).isoformat(), "base": base, "results": results}, f, indent=1)

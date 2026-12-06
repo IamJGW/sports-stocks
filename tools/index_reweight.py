@@ -2,6 +2,7 @@
 
   python3 tools/index_reweight.py test             every season with indexes, on the test project
   python3 tools/index_reweight.py live --dry-run   only print what it would do (the database checks it, writes nothing)
+  python3 tools/index_reweight.py live --yes-live  write on the live project (friends' game); refused without the flag
 
 Made for 1 Dec 2026: the indexes went live at equal weight (012) and switched to fair-value weights capped at 25%
 (013) the same evening. Without this they would keep their listing weights until the first update after their sport
@@ -24,6 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from engine import indexes as I  # noqa: E402
 from engine.online import Management, Project  # noqa: E402
+from tools import live_guard  # noqa: E402
 
 
 def weights_now(p, season):
@@ -76,7 +78,10 @@ def main():
     ap.add_argument("target", choices=("test", "live"))
     ap.add_argument("--season", action="append")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--yes-live", action="store_true", help="needed to write on the live project")
     args = ap.parse_args()
+    if not args.dry_run:
+        live_guard.require(args.target, args.yes_live, "index_reweight.py")
     p = Project(args.target)
     m = Management(p.ref)
     seasons = args.season or sorted({a["season_id"] for a in p.select("athletes", index_group="not.is.null")})

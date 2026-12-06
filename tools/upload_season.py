@@ -1,11 +1,11 @@
 """Copy the season so far from the Mac's save to a Supabase project, so the online game starts caught up.
 
   python3 tools/upload_season.py test           copy to the test project
-  python3 tools/upload_season.py live           copy to the real one
+  python3 tools/upload_season.py live --yes-live   copy to the live project (friends' game); refused without the flag
   --save PATH                                   a different save (default save/game.sqlite)
   --check                                       upload nothing: only compare the project with the save (while the
                                                 online robot and the Mac both run, they must agree exactly)
-  --refresh                                     SANDBOX (live) only: also overwrite the derived rows (daily fair
+  --refresh                                     live project only (with --yes-live): also overwrite the derived rows (daily fair
                                                 values and group re-checks) with the save's, for a season rebuilt
                                                 with more athletes (tools/seed_nfl.py). Money rows never change.
 
@@ -26,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from engine import ledger as L  # noqa: E402
 from engine.online import OnlineError, Project  # noqa: E402
+from tools import live_guard  # noqa: E402
 
 DEFAULT_SAVE = os.path.join(ROOT, "save", "game.sqlite")
 
@@ -111,9 +112,13 @@ def main():
     ap.add_argument("--save", default=DEFAULT_SAVE)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--yes-live", action="store_true", help="needed to write to the live project")
     args = ap.parse_args()
+    if not args.check:
+        live_guard.require(args.target, args.yes_live, "upload_season.py")
     if args.refresh and args.target != "live":
-        sys.exit("--refresh is for the sandbox (live) only; the playtest server's history stays as it was paid.")
+        sys.exit("--refresh works on the live project only; the test project keeps the friends' old test league "
+                 "as it was paid.")
     conn = sqlite3.connect(args.save)
     conn.row_factory = sqlite3.Row
     sid, rows = season_rows(conn)

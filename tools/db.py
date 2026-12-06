@@ -3,7 +3,7 @@
   python3 tools/db.py test status   which files the test project has had, which are waiting, and a safety check
   python3 tools/db.py test push     apply the waiting files, in order, each all or nothing
   python3 tools/db.py test reset    TEST ONLY: remove every table and function we made, then push everything again
-  (use live instead of test for the real project; reset refuses live)
+  (use live instead of test for the friends' project; push on live also needs --yes-live; reset refuses live)
 
 Needs the project's keys (tools/set_key.py test|live) and the access token (tools/set_key.py token).
 """
@@ -13,6 +13,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from engine.online import Management, OnlineError, Project  # noqa: E402
+from tools import live_guard  # noqa: E402
 
 MIGRATIONS = os.path.join(ROOT, "db", "migrations")
 
@@ -103,9 +104,14 @@ def phone_functions():
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("test", "live") or sys.argv[2] not in ("status", "push", "reset"):
+    args = [a for a in sys.argv[1:] if a != live_guard.FLAG]
+    if len(args) != 2 or args[0] not in ("test", "live") or args[1] not in ("status", "push", "reset"):
         sys.exit(__doc__)
-    target, cmd = sys.argv[1:]
+    target, cmd = args
+    if cmd == "reset" and target != "test":
+        sys.exit("reset only works on the test project.")
+    if cmd == "push":
+        live_guard.require(target, live_guard.FLAG in sys.argv, "db.py push")
     try:
         m = Management(Project(target).ref)
         if cmd == "reset":
