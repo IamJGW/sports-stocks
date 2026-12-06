@@ -1,6 +1,6 @@
 """The browser flows in MILESTONE_ACCEPTANCE.md, in real Chrome at desktop and iPhone size.
 
-  python3 tests/browser/flows.py                                 local, both sizes
+  python3 tests/browser/flows.py                                 local (a temp copy of web/ with the TEST config), both sizes
   python3 tests/browser/flows.py --target live                   https://iamjgw.github.io/sports-stocks/, both sizes
   python3 tests/browser/flows.py --viewport iphone --only B08    one size, one flow (plus sign-in and a league)
 
@@ -18,8 +18,10 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -55,6 +57,28 @@ LAYOUT = """(() => { const out = [], mobile = %s, W = innerWidth, vis = e => { c
     document.querySelectorAll('nav a, button, a.row, a.help, a.back').forEach(e => { if (vis(e) && e.getBoundingClientRect().height < 32) out.push('tap target ' + Math.round(e.getBoundingClientRect().height) + 'px: ' + e.tagName + '.' + e.className + ' ' + e.innerText.slice(0, 16)); });
   }
   return [...new Set(out)]; })()"""
+
+
+def test_copy_of(web):
+    """A temporary copy of web/ whose config.js points at the TEST project, never the live one (web/ itself is not touched).
+    Returns the folder. Refuses (SystemExit) if the copy would still name the live project or not the test one."""
+    cfg = json.load(open(os.path.join(ROOT, "config", "online.json")))
+    live, test = cfg["live"], cfg["test"]
+    folder = tempfile.mkdtemp(prefix="ss-web-test-")
+    dest = os.path.join(folder, "web")
+    shutil.copytree(web, dest)
+    path = os.path.join(dest, "config.js")
+    text = open(path).read()
+    text = re.sub(r'url:\s*"[^"]*"', f'url: "{test["url"]}"', text, count=1)
+    text = re.sub(r'key:\s*"[^"]*"', f'key: "{test["publishable_key"]}"', text, count=1)
+    open(path, "w").write(text)
+    served = open(path).read()
+    if (live["url"] in served or live["publishable_key"] in served or test["url"] not in served
+            or test["publishable_key"] not in served):
+        shutil.rmtree(folder, ignore_errors=True)
+        sys.exit("REFUSED: the config.js that would be served locally is not the TEST project's. "
+                 "A local run must never sign in to or write to the LIVE project.")
+    return dest
 
 
 def today():
@@ -179,6 +203,26 @@ class Run:
         t.forget_scripts()
         return code
 
+    def submit_code(self, code, what):
+        """Type the code and press Sign in. Supabase answers 429 (too many sign-in checks from one address) when runs
+        come close together; that is the test project's limit, not the page, so wait it out and press again."""
+        t = self.tab
+        for attempt in range(8):
+            t.fill("#code", code)
+            t.requests.clear()
+            t.click("#ok")
+            end = time.time() + 15
+            while time.time() < end:
+                if t.eval("typeof user !== 'undefined' && user"):
+                    return
+                if any("auth/v1/verify" in u and st == 429 for u, st, _ in t.requests):
+                    break
+                time.sleep(0.15)
+            else:
+                break   # no 429: a real failure, reported below
+            time.sleep(35)
+        t.wait("typeof user !== 'undefined' && user", 5, what)
+
     def b02(self):
         t = self.tab
         if self.signed_in():
@@ -189,9 +233,7 @@ class Run:
         code = self.scripted_code(self.me_email, "magiclink")
         self.shot("B02", "code-screen")
         self.wrong_code()
-        t.fill("#code", f"{code[:3]} {code[3:]}")   # pasted with a space, as some mail apps show it
-        t.click("#ok")
-        t.wait("typeof user !== 'undefined' && user", 15, "a signed-in player")
+        self.submit_code(f"{code[:3]} {code[3:]}", "a signed-in player")   # pasted with a space, as some mail apps show it
         t.wait("location.hash === '#/market' || location.hash === '#/leagues'", 10, "the first screen after sign-in")
         self.shot("B02", "signed-in")
 
@@ -211,9 +253,7 @@ class Run:
         email = f"newbie-{self.stamp}-{self.viewport}@example.com"
         code = self.scripted_code(email, "signup")
         try:
-            t.fill("#code", code)
-            t.click("#ok")
-            t.wait("typeof user !== 'undefined' && user", 15, "the new player signed in")
+            self.submit_code(code, "the new player signed in")
             t.wait("!!document.querySelector('#view .card, #view h2')", 10, "a first screen")
             self.shot("B03", "new-player")
             check(self.signed_in() == email, "Signed in as someone else.")
@@ -305,7 +345,9 @@ class Run:
         t.hash("#/market")
         t.wait_for("a.row")
         rows = self.b.rpc("market_list", p_market=self.league)
-        by_id = {a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{SEASON}")}
+        by_id = {}   # every season the league's list can hold (nfl, nba, nhl), not only the NFL one
+        for season in online.PUBLIC.get("seasons") or [SEASON]:
+            by_id.update({a["id"]: a for a in self.db.select("athletes", season_id=f"eq.{season}")})
         traded = [r for r in rows if r["last_cents"] is not None]
         check(traded, "The market list shows no trades although this run made some.")
         for r in traded + rows[:4]:
@@ -696,7 +738,10 @@ def main():
     args.only = set(args.only.split(",")) if args.only else None
     server = None
     base = LIVE_URL
+    scratch = None
     if args.target == "local":
+        args.web = test_copy_of(args.web)   # always the test project's config, whatever folder was asked for
+        scratch = os.path.dirname(args.web)
         server = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1", "--directory", args.web],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         base = f"http://127.0.0.1:{PORT}/"
@@ -708,6 +753,8 @@ def main():
     finally:
         if server:
             server.terminate()
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{args.target}-results.json"), "w") as f:
         json.dump({"finished": datetime.now(timezone.utc).isoformat(), "base": base, "results": results}, f, indent=1)
