@@ -96,6 +96,9 @@ async function leagues() {
   const [mine, uni] = await Promise.all([loadLeague(), rpc("universal_market", {}).catch(() => null)]); if (my !== token) return;
   const joinCode = new URLSearchParams(location.search).get("join") || "";
   const today = easternToday();
+  const byCode = `<h2>Join with a code</h2>
+    <div class="card"><input type="text" id="jc" placeholder="Code" maxlength="6" value="${esc(joinCode)}" style="text-transform:uppercase">
+      <input type="text" id="jn" placeholder="Your display name" maxlength="24"><button class="go" id="join">Join</button></div>`;
   view.innerHTML = `
     <h2>Your leagues</h2>
     ${mine.map(m => `<div class="card"><b>${esc(m.name)}</b> ${league && m.id === league.id ? '<span class="dim small">(showing)</span>' : ""}
@@ -104,15 +107,14 @@ async function leagues() {
         ${m.created_by === user.id ? `<button class="chip" data-edit="${m.id}">Dates</button><button class="chip" data-code="${m.id}">New code</button>
         <button class="chip" data-share="${m.id}">Share link</button>` : ""}</div></div>`).join("") || `<p class="dim">No leagues yet.</p>`}
     <div id="out"></div>
+    ${joinCode ? byCode : ""}
     ${uni && !uni.member ? `<h2>The universal market</h2>
     <div class="card"><b>${esc(uni.name)}</b>
       <p class="small" style="margin:6px 0">One market for everyone, alongside your leagues. You start with <b>${cents(uni.starting_cents)}</b>,
         so you hold fewer shares and build up from dividends and good trades. It never ends.
         <span class="dim">${uni.players} player${uni.players === 1 ? "" : "s"} so far.</span></p>
       <input type="text" id="un" placeholder="Your display name" maxlength="24"><button class="go" id="ujoin">Join the universal market</button></div>` : ""}
-    <h2>Join with a code</h2>
-    <div class="card"><input type="text" id="jc" placeholder="Code" maxlength="6" value="${esc(joinCode)}" style="text-transform:uppercase">
-      <input type="text" id="jn" placeholder="Your display name" maxlength="24"><button class="go" id="join">Join</button></div>
+    ${joinCode ? "" : byCode}
     <h2>Create a league</h2>
     <div class="card"><input type="text" id="cn" placeholder="League name" maxlength="40">
       <input type="text" id="cd" placeholder="Your display name" maxlength="24">
@@ -510,7 +512,7 @@ async function athlete(ticker, start) {
       const r = await rpc("place_order", { p_market: league.id, p_athlete: a.id, p_side: side, p_kind: kind, p_shares: shares,
         p_limit_cents: kind === "limit" ? Math.round(parseFloat(lp.value) * 100) : null, p_preview: true });
       if (s2 !== seq) return;
-      preview = r; go.disabled = false;
+      preview = r; go.disabled = kind === "market" && !(r.filled > 0);   // nothing to fill: no price to send
       go.textContent = kind === "limit" ? `Place ${side} order` : r.filled > 0 ? `${verb()} ${r.filled} ${unitWord(a, r.filled)} for ${cents(r.cents)}` : verb();
       pv.innerHTML = r.filled > 0 ? `<span>${side === "buy" ? "Would cost you" : "Would bring you"}</span><b class="num total">${cents(r.cents)}</b>
           <span>${side === "buy" ? "Bought" : "Sold"} right away</span><span class="num">${r.filled} of ${r.shares}</span>
@@ -735,7 +737,9 @@ async function rules(section) {
 }
 
 // ---- Banner: a day before today (Eastern) still has an unprocessed game after 10 a.m. Eastern
+let bannerAsk = 0;   // checked on every screen change; only the newest answer is shown
 async function banner() {
+  const ask = ++bannerAsk;
   try {
     const f = (o) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o });
     const today = easternToday();
@@ -743,10 +747,12 @@ async function banner() {
     const [late, st] = await Promise.all([
       q(sb.from("games").select("id,status").in("season_id", leagueSeasons()).lt("day", today).is("processed_at", null)),
       q(sb.from("robot_status").select("stop_reason").in("season_id", leagueSeasons()))]);
-    const pending = late.filter(g => !["postponed", "cancelled", "canceled"].includes(String(g.status).toLowerCase()));
+    if (ask !== bannerAsk) return;
+    const pending = late.filter(g => !["STATUS_POSTPONED", "STATUS_CANCELED"].includes(g.status));   // the robot skips these
+    const why = st.find(s => s.stop_reason)?.stop_reason.replace(/\.\s*$/, "");
     $("#banner").innerHTML = pending.length && hour >= 10 ?
-      `<div class="warn"><b>Overnight update delayed.</b> ${esc(st[0]?.stop_reason || "The overnight update hasn't run yet")}. Prices and dividends will catch up when it does.</div>` : "";
-  } catch (e) { $("#banner").innerHTML = ""; }
+      `<div class="warn"><b>Overnight update delayed.</b> ${esc(why || "The overnight update hasn't run yet")}. Prices and dividends will catch up when it does.</div>` : "";
+  } catch (e) { if (ask === bannerAsk) $("#banner").innerHTML = ""; }
 }
 
 function route() {
@@ -757,6 +763,7 @@ function route() {
   const navTab = { athlete: "market", rules: "me" }[tab] || tab;   // How it works lives inside Profile
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.tab === navTab));
   window.scrollTo(0, 0);
+  banner();
   const run = tab === "athlete" ? () => athlete(decodeURIComponent(arg), extra) : tab === "portfolio" ? portfolio : tab === "league" ? () => leaguePage(arg) :
     tab === "leagues" ? leagues : tab === "report" ? report : tab === "rules" ? () => rules(arg) : tab === "me" ? me : market;
   run().catch(e => { view.innerHTML = fail(e); });
@@ -766,9 +773,11 @@ async function start() {
   user = data.session?.user || null;
   applyTheme();   // me.js: sets the browser bar colour for the chosen appearance
   $("#season").textContent = SS.season;
-  if (user) { await loadLeague().catch(() => {}); banner();
+  if (user) { await loadLeague().catch(() => {});
     if (new URLSearchParams(location.search).get("join")) location.hash = "#/leagues"; }
   route();
 }
 window.addEventListener("hashchange", route);
+// A home-screen app comes back without reloading, so check the banner again.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && user) banner(); });
 start();
