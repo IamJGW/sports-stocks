@@ -152,7 +152,7 @@ async function leagues() {
 // ---- Market
 async function market() {
   const my = ++token;
-  await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
+  await loadLeague(); if (my !== token) return; if (!league) { view.innerHTML = needLeague(); return; }
   const [list, acct, rows] = await Promise.all([loadAthletes(), rpc("my_account", { p_market: league.id }), rpc("market_list", { p_market: league.id })]);
   if (my !== token) return;
   const mine = Object.fromEntries(acct.holdings.map(h => [h.athlete_id, h.shares]));
@@ -426,8 +426,8 @@ async function loadMembers(a, my) {
 // ---- Athlete: book, order box, history, my open orders, recent trades
 async function athlete(ticker, start) {
   const my = ++token;
-  await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
-  const a = await byTicker(ticker); if (!a) { view.innerHTML = `<a class="back" href="#/market">‹ Market</a><div class="msg">No such athlete.</div>`; return; }
+  await loadLeague(); if (my !== token) return; if (!league) { view.innerHTML = needLeague(); return; }
+  const a = await byTicker(ticker); if (my !== token) return; if (!a) { view.innerHTML = `<a class="back" href="#/market">‹ Market</a><div class="msg">No such athlete.</div>`; return; }
   let side = start === "sell" ? "sell" : "buy", kind = "market", seq = 0, preview = null, own = null, ordersSeen = null;
   const ix = isIndex(a), u = ix ? "unit" : "share";
   if (ix && market.state) market.state.kind = "indexes";   // back to the Market lands on the Indexes list
@@ -558,7 +558,7 @@ async function athlete(ticker, start) {
 // ---- Portfolio
 async function portfolio() {
   const my = ++token;
-  await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
+  await loadLeague(); if (my !== token) return; if (!league) { view.innerHTML = needLeague(); return; }
   const [acct, list] = await Promise.all([rpc("my_account", { p_market: league.id }), loadAthletes()]);
   if (my !== token) return;
   const by = Object.fromEntries(list.map(a => [a.id, a]));
@@ -632,7 +632,7 @@ function valueChart(el, readout, rows, start) {
 // ---- League: leaderboard, tap a player for holdings
 async function leaguePage(arg) {
   const my = ++token;
-  await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
+  await loadLeague(); if (my !== token) return; if (!league) { view.innerHTML = needLeague(); return; }
   if (arg) return player(decodeURIComponent(arg), my);
   const [lb, acct] = await Promise.all([rpc("leaderboard", { p_market: league.id }), rpc("my_account", { p_market: league.id })]); if (my !== token) return;
   const meId = acct.member_id;
@@ -673,7 +673,7 @@ function indexMoves(xs) {
 
 async function report() {
   const my = ++token;
-  await loadLeague(); if (!league) { view.innerHTML = needLeague(); return; }
+  await loadLeague(); if (my !== token) return; if (!league) { view.innerHTML = needLeague(); return; }
   // One report per sport and day since db/migrations/010 ("*" also reads reports written before season_id existed).
   const [recent, acct] = await Promise.all([
     q(sb.from("reports").select("*").eq("market_id", league.id).order("day", { ascending: false }).order("made_at", { ascending: false }).limit(30)),
