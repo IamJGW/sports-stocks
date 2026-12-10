@@ -13,12 +13,29 @@ the status row the banner reads. Returns 0 when all is well, 1 when it stopped (
 """
 import json
 import os
+import re
 from datetime import timedelta
 
 from . import indexes as I
 from . import ledger as L
 from . import nightly as N
 from .online import OnlineError
+
+
+# A game ESPN is still playing (not one that hasn't started, or was called off).
+PLAYING = re.compile(r"isn't final yet \(STATUS_\w*(IN_PROGRESS|HALFTIME|END_PERIOD|OVERTIME|END_OF)\w*\)\.$")
+WAIT_UNTIL_HOUR = 9   # Eastern: before this, yesterday's late games still playing is a wait, not a failure
+
+
+def still_playing(day, problems, now):
+    """True when a stop is only yesterday's games still being played and it's before WAIT_UNTIL_HOUR Eastern (Justin,
+    10 Dec: GitHub starts scheduled runs hours late, so one can land at midnight during a West Coast game). The run
+    then exits cleanly: nothing is paid for the day, the status row still says why, and the next run pays it. Any
+    other stop (a box score that doesn't add up, a game not final later in the morning) still fails."""
+    east = now.astimezone(L.EASTERN)
+    lines = [x for x in str(problems).splitlines() if x.strip()]
+    return (east.hour < WAIT_UNTIL_HOUR and day == (east.date() - timedelta(days=1)).isoformat() and bool(lines)
+            and all(PLAYING.search(x) for x in lines))
 
 
 class Stopped(Exception):
@@ -211,7 +228,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
     """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it). rosters: also read
     ESPN's rosters and move traded athletes (only for a run at the real time: rosters are today's, not now's)."""
     today = L.eastern_day(now)
-    stopped_on = reason = None
+    stopped_on = reason = waiting = None
     try:
         conn, set_aside, indexes = mirror_with_indexes(project, season)
         N.sync_schedule(conn, feed, weeks=weeks_to_read(conn, feed, weeks, today), offline=offline)
@@ -226,7 +243,11 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
                 parsed = N.fetch_day(conn, day, feed, offline=offline, set_aside=set_aside)
             except N.NotReady as e:
                 stopped_on, reason = day, str(e)
-                log(f"Stopped at {day}; nothing paid for it:\n{e}")
+                if still_playing(day, e, now):
+                    waiting = reason
+                    log(f"Waiting on {day}: games still being played; nothing paid for it yet, the next run will:\n{e}")
+                else:
+                    log(f"Stopped at {day}; nothing paid for it:\n{e}")
                 break
             if not parsed:
                 log(f"{day}: only set-aside games left, still waiting on a good box score.")
@@ -288,7 +309,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
         _finish(project, season, stopped_on, reason, log)
         raise
     _finish(project, season, stopped_on, reason, log)
-    return 1 if reason else 0
+    return 1 if reason and reason != waiting else 0
 
 
 def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None, rosters=False):

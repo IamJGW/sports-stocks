@@ -10,10 +10,11 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import ROOT, new_market, utc
 from adapters import espn_daily as D, espn_nba as B, espn_nfl, espn_nhl as H
-from engine import ledger as L, pricing, robot
+from engine import ledger as L, nightly as N, pricing, robot
 from fake_project import FakeProject
 from tools import seed_season as S
 from tools.nightly import online_seasons
@@ -100,9 +101,9 @@ class ThreeSports(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_robot(self, seasons=None):
-        return robot.run_all(self.p, seasons or [self.nfl, self.nba, self.nhl], utc(2026, 11, 3, 14), offline=True,
-                             quiet=True, log=self.log.append, feed_for=self.feeds.get)
+    def run_robot(self, seasons=None, now=None):
+        return robot.run_all(self.p, seasons or [self.nfl, self.nba, self.nhl], now or utc(2026, 11, 3, 14),
+                             offline=True, quiet=True, log=self.log.append, feed_for=self.feeds.get)
 
     def paid(self):
         return {(d["market_id"], d["member_id"], d["athlete_id"]): d["cents"] for d in self.p.dividends}
@@ -167,6 +168,32 @@ class ThreeSports(unittest.TestCase):
         self.assertFalse(any(k[2].startswith(self.nhl) for k in paid))
         self.assertIn(("league", "ann", f"{self.nba}:3112335"), paid)
         self.assertIn(("league", "ann", f"{self.nfl}:4431452"), paid)
+
+    def nhl_not_final(self, status, now):
+        """The NHL's 2 Nov game still at `status` when the robot runs at `now`; returns the run's exit code."""
+        real = N.fetch_day
+
+        def fetch(conn, day, feed, **kw):
+            if feed is self.feeds[self.nhl][0]:
+                raise N.NotReady(f"SJ at LA isn't final yet ({status}).")
+            return real(conn, day, feed, **kw)
+        with mock.patch.object(N, "fetch_day", fetch):
+            return self.run_robot(now=now)
+
+    def test_a_late_game_still_playing_at_midnight_is_a_wait(self):
+        # GitHub started a run at 00:07 Eastern (10 Dec) during a West Coast game: a wait, not a failure.
+        self.assertEqual(self.nhl_not_final("STATUS_IN_PROGRESS", utc(2026, 11, 3, 5, 7)), 0, "\n".join(self.log))
+        self.assertEqual(self.p.status[self.nhl]["stopped_on"], "2026-11-02")     # the banner still knows why
+        self.assertIn("isn't final yet", self.p.status[self.nhl]["reason"])
+        self.assertFalse(any(k[2].startswith(self.nhl) for k in self.paid()))   # nothing paid for the day
+        self.assertIn(("league", "ann", f"{self.nba}:3112335"), self.paid())
+        self.assertTrue(any(x.startswith("Waiting on 2026-11-02") for x in self.log))
+
+    def test_still_playing_after_9am_fails(self):
+        self.assertEqual(self.nhl_not_final("STATUS_IN_PROGRESS", utc(2026, 11, 3, 14, 1)), 1)
+
+    def test_a_game_that_never_started_fails_even_at_midnight(self):
+        self.assertEqual(self.nhl_not_final("STATUS_SCHEDULED", utc(2026, 11, 3, 5, 7)), 1)
 
     def test_a_season_missing_from_the_database_stops_only_itself(self):
         self.assertEqual(self.run_robot([self.nfl, "nba-2099", self.nba]), 1)
