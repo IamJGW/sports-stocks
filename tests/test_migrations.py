@@ -30,7 +30,8 @@ class Migrations(unittest.TestCase):
         names = sorted(f for f in os.listdir(MIGRATIONS) if f.endswith(".sql"))
         numbers = [int(n[:3]) for n in names]
         # 009 was the basket-buy indexes, which never shipped: index units are 012. 010 (NBA and NHL) landed after 011.
-        held_elsewhere = {9} - set(numbers)
+        # 015 to 017 wait on other branches (NFL playoffs, present-value prices); 018 doesn't need them.
+        held_elsewhere = {9, 15, 16, 17} - set(numbers)
         self.assertEqual(numbers, [n for n in range(1, len(names) + len(held_elsewhere) + 1) if n not in held_elsewhere])
 
     def test_achievements_are_read_only_for_phones(self):

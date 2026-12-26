@@ -737,6 +737,11 @@ async function rules(section) {
 }
 
 // ---- Banner: a day before today (Eastern) still has an unprocessed game after 10 a.m. Eastern
+// Every other game is paid, but one (or a few) was set aside because its box score doesn't add up.
+const asideNote = gs => {
+  const one = gs.length === 1, sports = [...new Set(gs.map(g => sportOf(g.season_id)))].join(" and ");
+  return `<div class="warn"><b>${one ? "One game hasn't" : `${gs.length} games haven't`} paid yet:</b> ${gs.map(g => `${esc(g.away)} at ${esc(g.home)} (${day(g.day)})`).join(", ")}. The stats we got for ${one ? "it" : "them"} don't add up, so we're waiting for a correction. Dividends go to whoever held shares when the game started. Until then the market maker is out for ${one ? "those two teams" : "those teams"} and the ${sports} indexes. Every other game up to yesterday is paid.</div>`;
+};
 let bannerAsk = 0;   // checked on every screen change; only the newest answer is shown
 async function banner() {
   const ask = ++bannerAsk;
@@ -745,13 +750,14 @@ async function banner() {
     const today = easternToday();
     const hour = +f({ hour: "numeric", hour12: false }).format(new Date()) % 24;
     const [late, st] = await Promise.all([
-      q(sb.from("games").select("id,status").in("season_id", leagueSeasons()).lt("day", today).is("processed_at", null)),
+      q(sb.from("games").select("id,status,season_id,day,home,away,set_aside_at").in("season_id", leagueSeasons()).lt("day", today).is("processed_at", null)),
       q(sb.from("robot_status").select("stop_reason").in("season_id", leagueSeasons()))]);
     if (ask !== bannerAsk) return;
     const pending = late.filter(g => !["STATUS_POSTPONED", "STATUS_CANCELED"].includes(g.status));   // the robot skips these
     const why = st.find(s => s.stop_reason)?.stop_reason.replace(/\.\s*$/, "");
-    $("#banner").innerHTML = pending.length && hour >= 10 ?
-      `<div class="warn"><b>Overnight update delayed.</b> ${esc(why || "The overnight update hasn't run yet")}. Prices and dividends will catch up when it does.</div>` : "";
+    const aside = pending.filter(g => g.set_aside_at);   // left out by hand (robot_set_aside) until its box score is fixed
+    $("#banner").innerHTML = !pending.length || hour < 10 ? "" : aside.length === pending.length && !why ? asideNote(aside) :
+      `<div class="warn"><b>Overnight update delayed.</b> ${esc(why || "The overnight update hasn't run yet")}. Prices and dividends will catch up when it does.</div>`;
   } catch (e) { if (ask === bannerAsk) $("#banner").innerHTML = ""; }
 }
 

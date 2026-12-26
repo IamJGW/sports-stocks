@@ -1,4 +1,4 @@
-"""test_setaside_late_pay's story on the project's own SQL: db/migrations 001-008 and 010-014 loaded, unedited, into a
+"""test_setaside_late_pay's story on the project's own SQL: db/migrations 001-008, 010-014 and 018 loaded, unedited, into a
 throwaway PostgreSQL on this Mac (local socket only, thrown away afterwards), with the real robot code, box-score adapter
 and set-aside command. Skipped unless the packages pgserver and psycopg are there (they aren't part of the project):
 
@@ -27,6 +27,7 @@ from helpers import ROOT  # noqa: E402
 from engine import ledger as L, online as ON  # noqa: E402
 from engine.online import OnlineError  # noqa: E402
 import test_setaside_late_pay as T  # noqa: E402
+import test_web_setaside as W  # noqa: E402
 from tools import db as DB  # noqa: E402
 from tools.upload_season import season_rows  # noqa: E402
 
@@ -39,6 +40,7 @@ except ImportError:
     pgserver = None
 
 NUMBERS = ("001", "002", "003", "004", "005", "006", "007", "008", "010", "011", "012", "013", "014")
+LATE_REPORT = "018"          # a late game is added to its day's report; the database "before" is the same without it
 STUBS = """
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
 """
@@ -75,14 +77,16 @@ def setUpModule():
             c.execute(STUBS)
             c.execute("alter system set timezone = 'UTC'")                         # as Supabase's databases are
             c.execute("select pg_reload_conf()")
-            c.execute("create database base")
-        with connect("base") as c:
+            c.execute("create database before")
+        with connect("before") as c:
             c.execute(PER_DATABASE)
             c.execute(DB.BOOTSTRAP)
             for n in NUMBERS:
-                path, = glob.glob(os.path.join(ROOT, "db", "migrations", n + "_*.sql"))
-                with open(path) as f:
-                    c.execute("begin;\n" + f.read() + "\n;commit;")
+                migrate(c, n)
+        with connect("postgres") as c:
+            c.execute("create database base template before")
+        with connect("base") as c:
+            migrate(c, LATE_REPORT)
     except BaseException:
         tearDownModule()
         raise
@@ -97,6 +101,12 @@ def tearDownModule():
         shutil.rmtree(SERVER.pop("dir"), True)
 
 
+def migrate(c, n):
+    path, = glob.glob(os.path.join(ROOT, "db", "migrations", n + "_*.sql"))
+    with open(path) as f:
+        c.execute("begin;\n" + f.read() + "\n;commit;")
+
+
 def connect(name):
     uri = SERVER["pg"].get_uri(name)
     if "host=/" not in uri and "%2F" not in uri:
@@ -107,11 +117,11 @@ def connect(name):
 class SqlProject:
     """engine.online.Project's calls, and what Story asks of its stand-in, on one fresh database."""
 
-    def __init__(self):
+    def __init__(self, template="base"):
         SERVER["n"] += 1
         self.name = f"s{SERVER['n']}"
         with connect("postgres") as c:
-            c.execute(f"create database {self.name} template base")
+            c.execute(f"create database {self.name} template {template}")
         self.c = connect(self.name)
         self.sent, self.market, self.who = [], None, {}
 
@@ -252,8 +262,8 @@ class SqlProject:
 
 
 class SqlStory(T.Story):
-    def __init__(self, broken=True):
-        with mock.patch.object(T, "SetAsideProject", SqlProject):
+    def __init__(self, broken=True, template="base"):
+        with mock.patch.object(T, "SetAsideProject", lambda: SqlProject(template)):
             super().__init__(broken=broken)
 
     def friends(self):
@@ -290,8 +300,8 @@ class SetAsideOnRealSql(unittest.TestCase):
         for d in days:
             self.assertEqual(s.run(d, hour), code, "\n".join(s.log[-8:]))
 
-    def aside(self):
-        s = self.story()
+    def aside(self, **kw):
+        s = self.story(**kw)
         self.ok(s, "2026-12-24", code=1)
         self.assertEqual(s.p.dividends, [])
         cash, was = s.p.cash(), s.p.games
@@ -338,10 +348,10 @@ class SetAsideOnRealSql(unittest.TestCase):
         self.assertEqual(s.p.cash(), {w: before[w] + paid[w] for w in before})
         self.assertEqual(s.p.status[s.sid]["last_day"], "2026-12-26")
         late, late_fv = rep(), fv()
-        self.assertEqual(len(late["games"]), 1)                                            # the page for 23 Dec now
+        self.assertEqual(len(late["games"]), 10)                                           # the page for 23 Dec now
         self.assertNotEqual(late_fv, first_fv)
         shown = lambda b: sum(p["dividend_cents"] for p in b["players"])  # noqa: E731
-        self.assertEqual(shown(late), sum(paid.values()))
+        self.assertEqual(shown(late), shown(first) + sum(paid.values()))
 
         # Again, every way there is: another run, the same payload sent again, a mix, a second mark.
         rows = s.p.dividends
@@ -456,6 +466,129 @@ class SetAsideOnRealSql(unittest.TestCase):
         self.assertEqual(s.paid(s.bad, s.utah), {w: T.cents(n, pts, rate) for w, n in (("ann", 100), ("bob", 7), ("cat", 40))})
         self.assertEqual(set(status().values()), {"filled"})
         self.assertEqual([look(a)["filled"] for a in (s.u, s.x, s.o)], [3, 3, 3])
+
+    # ---- The day's report (db/migrations/018)
+
+    def report(self, s, day=T.DAY):
+        r, = s.p.select("reports", market_id=f"eq.{s.p.market}", day=f"eq.{day}")
+        return r
+
+    def reports(self, s):
+        """Every league's reports (the universal market has them too)."""
+        return sorted(s.p.select("reports"), key=lambda r: (r["market_id"], r["day"]))
+
+    def both(self):
+        """The same story with and without 018: on-time report, late report, and the story, for each."""
+        out = {}
+        for template in ("before", "base"):
+            s = self.aside(template=template)
+            first = self.report(s)
+            self.ok(s, "2026-12-26", "2026-12-27")
+            s.fix()
+            self.ok(s, "2026-12-28")
+            out[template] = (s, first, self.report(s))
+        return out
+
+    def money(self, s):
+        """Everything paid, held and priced, by name (ids of members are made afresh for each story)."""
+        key = lambda d: (d["game_id"], d["athlete_id"], d["member_id"], d["shares"], d["cents"])  # noqa: E731
+        return {"dividends": sorted(key(d) for d in s.p.dividends), "cash": s.p.cash(),
+                "payouts": sorted((p["game_id"], p["athlete_id"], p["per_share"]) for p in s.p.select("payouts")),
+                "prices": {i: a["fair_value"] for i, a in s.p.athletes.items()},
+                "stored prices": sorted((f["day"], f["athlete_id"], f["fair_value"]) for f in s.p.select("fair_values")),
+                "groups": sorted((g["name"], g["multiplier"]) for g in s.p.select("groups")),
+                "paid games": sorted(i for i, g in s.p.games.items() if g["processed_at"])}
+
+    def test_the_late_game_joins_its_days_report(self):
+        got = self.both()
+        s, first, late = got["before"]
+        utah = f"UTAH at {s.p.games[s.bad_id]['home']}" if s.p.games[s.bad_id]["away"] == "UTAH" else \
+            f"{s.p.games[s.bad_id]['away']} at UTAH"
+        self.assertEqual((len(first["body"]["games"]), late["body"]["games"]), (9, [utah]))       # the fault
+        self.assertEqual({t["game"] for t in late["body"]["top_dividends"]}, {utah})
+
+        s, first, late = got["base"]
+        a, b, alone = first["body"], late["body"], got["before"][2]["body"]
+        self.assertEqual(b["games"], sorted(a["games"] + [utah]))
+        paid = lambda who, late_too=True: sum(d["cents"] for d in s.p.dividends if d["member_id"] == who  # noqa: E731
+                                              and s.p.games[d["game_id"]]["day"] == T.DAY
+                                              and (late_too or d["game_id"] != s.bad_id))
+        for body, late_too in ((a, False), (b, True)):
+            self.assertEqual({p["display_name"]: p["dividend_cents"] for p in body["players"]},
+                             {w: paid(w, late_too) for w in s.p.who})
+        self.assertGreater(paid("ann"), paid("ann", False))
+        self.assertGreater(paid("ann", False), 0)
+        both = a["top_dividends"] + alone["top_dividends"]
+        self.assertEqual([t["per_share"] for t in b["top_dividends"]],
+                         sorted((t["per_share"] for t in both), reverse=True)[:10])
+        for k, sign in (("gainers", -1), ("losers", 1)):
+            moves = [m["change"] for m in b[k]]
+            self.assertEqual(moves, sorted(moves, key=lambda x: sign * x))
+            self.assertLessEqual(len(moves), 5)
+            self.assertEqual(len({m["ticker"] for m in b[k]}), len(moves))
+            self.assertEqual(moves[0], (max if sign < 0 else min)(m["change"] for m in a[k] + alone[k]))
+        ix = lambda body: {x["ticker"]: x for x in body["indexes"]}  # noqa: E731
+        self.assertEqual(ix(b).keys(), ix(a).keys())
+        for t, x in ix(b).items():
+            self.assertEqual((x["nav_before"], x["nav"]), (ix(a)[t]["nav_before"], ix(a)[t]["nav"]))
+            self.assertAlmostEqual(x["dividend_per_unit"],
+                                   ix(a)[t]["dividend_per_unit"] + ix(alone)[t]["dividend_per_unit"], 12)
+        self.assertEqual(b.keys(), a.keys())
+
+        # Not a cent, price or holder differs from the same story without 018.
+        self.assertEqual(self.money(s), self.money(got["before"][0]))
+        self.assertEqual(s.p.rpc("check_league", p_market=s.p.market), [])
+
+        # A second run, and the same payload again, change no report.
+        rows = self.reports(s)
+        self.ok(s, "2026-12-28", hour=20)
+        for sent in list(s.p.sent):
+            self.assertTrue(s.p.rpc("robot_index_day", **sent)["skipped"])
+        self.assertEqual(self.reports(s), rows)
+
+    def test_the_weeks_dividends_on_the_page(self):
+        """The real report screen, from the stored reports: before 018 the week is short; with it, all that was paid."""
+        if not os.path.exists(W.JSC):
+            self.skipTest("needs JavaScriptCore (macOS)")
+        for template, (s, _, _) in self.both().items():
+            reports = sorted(s.p.select("reports", market_id=f"eq.{s.p.market}"), key=lambda r: r["day"], reverse=True)
+            self.assertEqual([r["day"] for r in reports], ["2026-12-26", "2026-12-25", T.DAY])     # one game week
+            for who in ("ann", "bob", "cat"):
+                text = W.screen({"reports": reports}, report=True, rpc={
+                    "my_account": {"member_id": s.p.who[who], "holdings": []}})["view"]
+                week = sum(d["cents"] for d in s.p.dividends if d["member_id"] == who)
+                day = sum(d["cents"] for d in s.p.dividends if d["member_id"] == who
+                          and s.p.games[d["game_id"]]["day"] == T.DAY and d["game_id"] != s.bad_id)
+                shown = week if template == "base" else week - day
+                self.assertIn(f"Dividends paid to you this week ${shown / 100:,.2f} ", text)
+            self.assertGreater(sum(p["dividend_cents"] for p in self.report(s)["body"]["players"]), 0)
+
+    def test_a_day_with_nothing_set_aside_is_untouched(self):
+        a, b = (self.story(broken=False, template=t) for t in ("before", "base"))
+        for s in (a, b):
+            self.ok(s, "2026-12-24", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2027-01-04")
+        self.assertEqual(self.money(a), self.money(b))
+        plain = lambda s: [(r["day"], {**r["body"], "made_at": None, "players": [  # noqa: E731
+            {**p, "member_id": None} for p in r["body"]["players"]]}) for r in
+                           s.p.select("reports", order="day", market_id=f"eq.{s.p.market}")]
+        self.assertEqual(plain(a), plain(b))
+        self.assertEqual(len(plain(b)), len(T.NIGHTS))
+
+    def test_two_late_writes_and_a_correction_by_hand(self):
+        """Two more writes for the day (stand-ins for two late games) both join; a body changed by hand stays as given."""
+        s = self.aside()
+        r = self.report(s)
+        fake = {**r["body"], "games": ["AAA at BBB"], "overnight_fills": [{"n": 1}], "group_checks": [{"group": "G"}]}
+        put = lambda body, at: s.p.c.execute("update public.reports set body = %s, made_at = %s::timestamptz "  # noqa: E731
+                                             "where market_id = %s and day = %s", [Jsonb(body), at, s.p.market, T.DAY])
+        put(fake, "2027-01-01T00:00:00Z")
+        put({**fake, "games": ["CCC at DDD"], "overnight_fills": [{"n": 2}]}, "2027-01-02T00:00:00Z")
+        got = self.report(s)["body"]
+        self.assertEqual(got["games"], sorted(r["body"]["games"] + ["AAA at BBB", "CCC at DDD"]))
+        self.assertEqual(got["overnight_fills"], r["body"]["overnight_fills"] + [{"n": 1}, {"n": 2}])
+        self.assertEqual(got["players"], r["body"]["players"])                 # from the money rows, so never doubled
+        put(r["body"], "2027-01-02T00:00:00Z")                                  # same made_at: a correction by hand
+        self.assertEqual(self.report(s)["body"], r["body"])
 
 
 if __name__ == "__main__":
