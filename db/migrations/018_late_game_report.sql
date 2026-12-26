@@ -13,7 +13,12 @@
 --                    paid); cash and net worth as of this last write, the same moment as made_at
 --   games            both lists
 --   top_dividends    the ten biggest of both
---   gainers, losers  the five biggest of both, one line an athlete (his bigger move)
+--   gainers, losers  the five biggest of both, one line an athlete (his bigger move), by the measure the page's heading
+--                    names: total return ("total") when the report says pricing "pv" (engine/nightly.py, once a season
+--                    is on present-value prices, 016), price change ("change") when it says "yield" or nothing. If the
+--                    day's two writes differ, the late run's measure is used for both, since its label is the one kept:
+--                    a line without a total counts at its price change, and a line that is no gain (or no loss) by
+--                    that measure is left out
 --   indexes          each index's move from the day's first update, and all it paid a unit for the day's games
 --   group_checks, overnight_fills   both lists (each run has its own)
 --   anything else    the late run's (busiest is counted afresh for the day every time)
@@ -24,6 +29,7 @@ create function private.merge_late_report() returns trigger language plpgsql set
 declare
   a jsonb := old.body;
   b jsonb := new.body;
+  measure text := case when (old.body || new.body) ->> 'pricing' = 'pv' then 'total' else 'change' end;
 begin
   new.body := a || b || jsonb_build_object(
     'players', (select coalesce(jsonb_agg(p.x || jsonb_build_object('dividend_cents', coalesce((
@@ -36,16 +42,18 @@ begin
     'top_dividends', (select coalesce(jsonb_agg(t.x order by (t.x ->> 'per_share')::float8 desc, t.n), '[]') from (
         select x, n from jsonb_array_elements(coalesce(a -> 'top_dividends', '[]') || coalesce(b -> 'top_dividends', '[]'))
           with ordinality u (x, n) order by (x ->> 'per_share')::float8 desc, n limit 10) t),
-    'gainers', (select coalesce(jsonb_agg(t.x order by (t.x ->> 'change')::float8 desc), '[]') from (
-        select x from (select distinct on (x ->> 'ticker') x
-            from jsonb_array_elements(coalesce(a -> 'gainers', '[]') || coalesce(b -> 'gainers', '[]')) x
-           order by x ->> 'ticker', (x ->> 'change')::float8 desc) one
-         order by (x ->> 'change')::float8 desc limit 5) t),
-    'losers', (select coalesce(jsonb_agg(t.x order by (t.x ->> 'change')::float8), '[]') from (
-        select x from (select distinct on (x ->> 'ticker') x
-            from jsonb_array_elements(coalesce(a -> 'losers', '[]') || coalesce(b -> 'losers', '[]')) x
-           order by x ->> 'ticker', (x ->> 'change')::float8) one
-         order by (x ->> 'change')::float8 limit 5) t),
+    'gainers', (select coalesce(jsonb_agg(t.x order by t.v desc), '[]') from (
+        select x, v from (select distinct on (x ->> 'ticker') x, v
+            from jsonb_array_elements(coalesce(a -> 'gainers', '[]') || coalesce(b -> 'gainers', '[]')) x,
+                 lateral (select coalesce(x ->> measure, x ->> 'change')::float8) m (v)
+           where v > 0.0005 order by x ->> 'ticker', v desc) one
+         order by v desc limit 5) t),
+    'losers', (select coalesce(jsonb_agg(t.x order by t.v), '[]') from (
+        select x, v from (select distinct on (x ->> 'ticker') x, v
+            from jsonb_array_elements(coalesce(a -> 'losers', '[]') || coalesce(b -> 'losers', '[]')) x,
+                 lateral (select coalesce(x ->> measure, x ->> 'change')::float8) m (v)
+           where v < -0.0005 order by x ->> 'ticker', v) one
+         order by v limit 5) t),
     'group_checks', coalesce(a -> 'group_checks', '[]') || coalesce(b -> 'group_checks', '[]'),
     'overnight_fills', coalesce(a -> 'overnight_fills', '[]') || coalesce(b -> 'overnight_fills', '[]'));
   if a ? 'indexes' or b ? 'indexes' then

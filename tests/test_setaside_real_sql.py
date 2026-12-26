@@ -574,6 +574,41 @@ class SetAsideOnRealSql(unittest.TestCase):
         self.assertEqual(plain(a), plain(b))
         self.assertEqual(len(plain(b)), len(T.NIGHTS))
 
+    def test_gainers_and_losers_keep_the_reports_own_measure(self):
+        """Ranked by total return in a present-value report (pricing "pv"), by price change in any other, as
+        engine/nightly.py ranks them. The late run's label decides when the two writes differ."""
+        s = self.aside()
+        body = self.report(s)["body"]
+        row = lambda t, change, total=None: {"ticker": t, "name": t, "before": 50, "after": 50 * (1 + change),  # noqa: E731
+                                             "change": change, **({} if total is None else {"total": total})}
+        day = lambda label, gain, lose: {**{k: v for k, v in body.items() if k != "pricing"},  # noqa: E731
+                                         **({"pricing": label} if label else {}), "gainers": gain, "losers": lose}
+
+        def merged(first, late):
+            q = "update public.reports set body = %s, made_at = %s::timestamptz where market_id = %s and day = %s"
+            at = s.p.one("select made_at from public.reports where market_id = %s and day = %s", s.p.market, T.DAY)
+            s.p.c.execute(q, [Jsonb(first), at, s.p.market, T.DAY])                 # same made_at: stored as given
+            s.p.c.execute(q, [Jsonb(late), at + timedelta(hours=1), s.p.market, T.DAY])
+            got = self.report(s)["body"]
+            return got.get("pricing"), [m["ticker"] for m in got["gainers"]], [m["ticker"] for m in got["losers"]]
+
+        # A: price down, total up. B: price up most. C is in both, better in the late one by total, by price in the first.
+        first = [row("B", .05, .06), row("C", .03, .035), row("A", -.01, .02)], [row("X", -.02, -.015), row("Y", -.04, -.01)]
+        late = [row("D", .01, .09), row("C", .02, .07)], [row("Z", -.01, -.03)]
+        self.assertEqual(merged(day("pv", *first), day("pv", *late)), ("pv", ["D", "C", "B", "A"], ["Z", "X", "Y"]))
+        self.assertEqual([m["total"] for m in self.report(s)["body"]["gainers"]], [.09, .07, .06, .02])
+
+        first, late = (first[0][:2], first[1]), (late[0], late[1])
+        for label in ("yield", None):                                          # None: a robot from before 016
+            self.assertEqual(merged(day(label, *first), day(label, *late)), (label, ["B", "C", "D"], ["Y", "X", "Z"]))
+        old = [row("B", .05), row("C", .03)], [row("Y", -.04)]                 # that robot's lines have no total
+        self.assertEqual(merged(day(None, *old), day(None, [row("D", .01)], [])), (None, ["B", "C", "D"], ["Y"]))
+
+        # The two writes differ: the late run's label, and its measure for every line.
+        self.assertEqual(merged(day(None, *old), day("pv", *late)), ("pv", ["D", "C", "B"], ["Y", "Z"]))
+        self.assertEqual(merged(day("pv", [row("A", -.01, .02)], [row("W", .01, -.02)]), day("yield", *late)),
+                         ("yield", ["C", "D"], ["Z"]))
+
     def test_two_late_writes_and_a_correction_by_hand(self):
         """Two more writes for the day (stand-ins for two late games) both join; a body changed by hand stays as given."""
         s = self.aside()
