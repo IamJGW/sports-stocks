@@ -74,6 +74,9 @@ def main():
     ap.add_argument("--season", help="online season id, or several joined by commas (default: config/online.json)")
     ap.add_argument("--set-aside", metavar="GAME_ID")
     ap.add_argument("--reason")
+    ap.add_argument("--pay-as-is", metavar="SEASON:GAME_ID", help="online: pay a game already set aside on the athletes' "
+                    "lines as ESPN has them now. Can't be undone: needs Justin's yes. Also give --problem and --reason")
+    ap.add_argument("--problem", help="with --pay-as-is: the held game's one problem, word for word from the robot's log")
     args = ap.parse_args()
     if args.online:
         if not args.target:
@@ -132,7 +135,8 @@ def online_seasons(arg, cfg):
 
 def main_online(args):
     with open(os.path.join(ROOT, "config", "online.json")) as f:
-        seasons = online_seasons(args.season, json.load(f))
+        cfg = json.load(f)
+    seasons = online_seasons(args.season, cfg)
     season = seasons[0]
     try:
         project = Project(args.target)
@@ -144,14 +148,32 @@ def main_online(args):
             project.rpc("robot_set_aside", p_game=game, p_reason=args.reason)
             print(f"Set aside {game}: the day's other games will pay on the next run.")
             return 0
+        accept = None
+        if args.pay_as_is:
+            season, _, espn_id = args.pay_as_is.partition(":")
+            if not (espn_id and args.problem and (args.reason or "").strip()):
+                print("Give the game as season:id, and both --problem and --reason.")
+                return 1
+            held = project.select("games", id=f"eq.{args.pay_as_is}")
+            if not held or held[0]["processed_at"] or not held[0]["set_aside_at"]:
+                print(f"{args.pay_as_is} isn't a game that is set aside and unpaid. Nothing was done.")
+                return 1
+            project.rpc("robot_set_aside", p_game=args.pay_as_is, p_reason=f"Pay as is ({args.reason}): {args.problem}")
+            seasons, accept = [season], {espn_id: args.problem}
     except OnlineError as e:
         print(f"Supabase said: {e}")
         return 1
     now = as_of(args.as_of) if args.as_of else datetime.now(timezone.utc)
     print(f"Online robot: {args.target} project, season{'s' if len(seasons) > 1 else ''} {', '.join(seasons)}, "
           f"as of {now:%Y-%m-%d %H:%M} UTC.")
-    return robot.run_all(project, seasons, now, offline=args.offline, quiet=args.quiet,
-                         rosters=not (args.offline or args.as_of))
+    code = robot.run_all(project, seasons, now, offline=args.offline, quiet=args.quiet,
+                         rosters=not (args.offline or args.as_of), hold_bad=bool(cfg.get("hold_bad_games")), accept=accept)
+    if accept:
+        paid = project.select("games", id=f"eq.{args.pay_as_is}")[0]["processed_at"]
+        print(f"{args.pay_as_is}: " + ("paid." if paid else "NOT paid; its problem now isn't the one given, or the run "
+                                       "stopped before it. It is still set aside."))
+        code = code if paid else 1
+    return code
 
 
 def write_hand_checks(conn, weeks, save):

@@ -6,6 +6,7 @@ in or none of it does. Box scores are downloaded and checked before the transact
 the run before any money moves.
 """
 import json
+import re
 from datetime import datetime, timedelta
 
 from . import ledger as L
@@ -15,7 +16,18 @@ SKIPPED = ("STATUS_POSTPONED", "STATUS_CANCELED")
 
 
 class NotReady(Exception):
-    """A day can't be paid yet (a game isn't final, or its box score doesn't add up). Nothing was changed."""
+    """A day can't be paid yet (a game isn't final, or its box score doesn't add up). Nothing was changed.
+    bad: [(game, its problems, its parsed box score or None)]; good: the day's games that passed, as fetch_day returns
+    them. The online robot uses both to hold only the bad game (engine/robot.py to_hold)."""
+
+    def __init__(self, text, bad=(), good=()):
+        super().__init__(text)
+        self.bad, self.good = list(bad), list(good)
+
+
+# The one kind of problem a person may choose to pay anyway (accept, below): the athletes' own lines were all read and pass
+# every other check, but don't add up to ESPN's team total.
+TOTAL_ONLY = re.compile(r": athletes add to -?[\d.]+, team total says -?[\d.]+$")
 
 
 # ---- Schedule
@@ -47,23 +59,32 @@ def days_to_process(conn, today):
 
 # ---- One day
 
-def fetch_day(conn, day, feed, offline=False, set_aside=()):
+def fetch_day(conn, day, feed, offline=False, set_aside=(), accept=None, still_bad=None):
     """Download and check every game of the day. Returns parsed games, or raises NotReady with every problem found.
-    A game in set_aside (set aside by hand, online only) whose box score is still bad is left out instead."""
+    A game in set_aside (online only) whose box score is still bad is left out instead, and its problems are put in the
+    dict still_bad. accept: {game id: problem} for a set-aside game a person has decided to pay on the athletes' lines
+    as they stand; it is paid only if that is still its one and only problem, word for word."""
     games = conn.execute("SELECT * FROM games WHERE day = ? AND processed_at IS NULL AND status NOT IN (?, ?)",
                          (day, *SKIPPED)).fetchall()
-    parsed, problems = [], []
+    parsed, problems, bad = [], [], []
     listed = {r["id"] for r in conn.execute("SELECT id FROM athletes")}
     teams = {r["team"] for r in conn.execute("SELECT DISTINCT team FROM athletes")}
     for g in games:
         found, p = check_game(g, feed, listed, offline, teams)
         if found and g["id"] in set_aside:
+            if p is not None and found == [(accept or {}).get(g["id"])] and TOTAL_ONLY.search(found[0]):
+                parsed.append((g, p))
+            elif still_bad is not None:
+                still_bad[g["id"]] = found
             continue
         problems += found
+        if found:
+            bad.append((g, found, p))
+            continue
         if p is not None:
             parsed.append((g, p))
     if problems:
-        raise NotReady("\n".join(problems))
+        raise NotReady("\n".join(problems), bad, parsed)
     return parsed
 
 

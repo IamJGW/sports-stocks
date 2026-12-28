@@ -14,7 +14,7 @@ the status row the banner reads. Returns 0 when all is well, 1 when it stopped (
 import json
 import os
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from . import indexes as I
 from . import ledger as L
@@ -36,6 +36,36 @@ def still_playing(day, problems, now):
     lines = [x for x in str(problems).splitlines() if x.strip()]
     return (east.hour < WAIT_UNTIL_HOUR and day == (east.date() - timedelta(days=1)).isoformat() and bool(lines)
             and all(PLAYING.search(x) for x in lines))
+
+
+MAX_HELD = 3        # games waiting at once in one sport; more than this looks like ESPN changed something, not a slip
+HELD_TOO_LONG = 5   # days after which every run fails until the game is settled (a week later its weekly re-check is late)
+
+
+def to_hold(e, set_aside):
+    """The games to hold on their own when a day can't be paid (e: the NotReady), or [] to stop the whole day as before.
+    Only a finished game whose box score was read but doesn't add up is held. Any other trouble that day (a game not
+    final, a download that failed, no player stats yet), or more than MAX_HELD games waiting in the sport, stops it."""
+    if not e.bad or any(p is None or not p["final"] for _, _, p in e.bad):
+        return []
+    return [(g, found) for g, found, _ in e.bad] if len(e.bad) + len(set_aside) <= MAX_HELD else []
+
+
+def held_lines(conn, still_bad, new, today):
+    """(lines about every game still held, True if a person should be told: one is newly held or has waited too long)."""
+    out, tell = [], False
+    for gid, found in still_bad.items():
+        g = conn.execute("SELECT * FROM games WHERE id = ?", (gid,)).fetchone()
+        days = (date.fromisoformat(today) - date.fromisoformat(g["day"])).days
+        late = days >= HELD_TOO_LONG
+        tell = tell or late or gid in new
+        text = (f"{'NEWLY HELD' if gid in new else 'STILL HELD'}: {g['away']} at {g['home']} ({g['day']}, game {gid}). "
+                + "; ".join(found) + ". Only this game waits; it is paid by itself once ESPN's numbers add up."
+                + (f" It has waited {days} days: ask Justin whether to pay it as it stands (tools/nightly.py --pay-as-is)."
+                   if late else ""))
+        mark = "::error::" if late or gid in new else "::warning::"
+        out.append((mark if os.environ.get("GITHUB_ACTIONS") else "") + text)
+    return out, tell
 
 
 class Stopped(Exception):
@@ -224,11 +254,16 @@ def weeks_to_read(conn, feed, weeks, today):
 
 
 def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks=range(1, 19),
-        rosters=False):
+        rosters=False, hold_bad=False, accept=None):
     """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it). rosters: also read
-    ESPN's rosters and move traded athletes (only for a run at the real time: rosters are today's, not now's)."""
+    ESPN's rosters and move traded athletes (only for a run at the real time: rosters are today's, not now's).
+    hold_bad (config/online.json "hold_bad_games"): a box score that doesn't add up holds only its own game (to_hold);
+    without it, it stops the day and every later day. accept: see nightly.fetch_day.
+    A run that newly holds a game, or finds one held too long, pays the rest and still returns 1, so GitHub emails."""
     today = L.eastern_day(now)
     stopped_on = reason = waiting = None
+    still_bad, new = {}, set()
+    tell = False
     try:
         conn, set_aside, indexes = mirror_with_indexes(project, season)
         N.sync_schedule(conn, feed, weeks=weeks_to_read(conn, feed, weeks, today), offline=offline)
@@ -240,8 +275,18 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             log("Nothing new to process: every finished game is already paid.")
         for day in days:
             try:
-                parsed = N.fetch_day(conn, day, feed, offline=offline, set_aside=set_aside)
-            except N.NotReady as e:
+                parsed = N.fetch_day(conn, day, feed, offline=offline, set_aside=set_aside, accept=accept,
+                                     still_bad=still_bad)
+            except N.NotReady as stop_:
+                e = stop_
+                hold = to_hold(e, set_aside) if hold_bad else []
+                for g, found in hold:   # marked in the database first, so the market maker and the banner know
+                    project.rpc("robot_set_aside", p_game=f"{season}:{g['id']}", p_reason="Robot: " + "; ".join(found))
+                    set_aside.add(g["id"])
+                    new.add(g["id"])
+                    still_bad[g["id"]] = found
+                parsed = e.good if hold else None
+            if parsed is None:
                 stopped_on, reason = day, str(e)
                 if still_playing(day, e, now):
                     waiting = reason
@@ -255,6 +300,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             report = N.process_day(conn, day, parsed, now)
             rows = day_rows(project, season, conn, day, parsed, report, indexes)
             state = rows.pop("_indexes", None)
+            set_aside -= {g["id"] for g, _ in parsed}   # a held game that is being paid is no longer waiting
             try:
                 got = project.rpc("robot_day" if indexes is None else "robot_index_day", p_season=season, p_day=day,
                                   p=rows)
@@ -283,6 +329,10 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             else:
                 log(N.report_text(report) + f"\n\nDividends ${got['dividend_cents'] / 100:,.2f} in {got['reports']} "
                     f"league(s); {got['fills']} order(s) filled overnight.\n")
+        lines, tell = held_lines(conn, still_bad, new, today)
+        tell = tell and hold_bad   # switched off, a game set aside by hand never fails a run, as before
+        for text in lines:
+            log(text)
         if rosters and hasattr(feed, "team_rosters"):
             try:
                 where = feed.team_rosters(offline=offline)
@@ -309,10 +359,11 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
         _finish(project, season, stopped_on, reason, log)
         raise
     _finish(project, season, stopped_on, reason, log)
-    return 1 if reason and reason != waiting else 0
+    return 1 if tell or (reason and reason != waiting) else 0
 
 
-def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None, rosters=False):
+def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None, rosters=False,
+            hold_bad=False, accept=None):
     """One run for every sport: each season in turn, each on its own, so a sport that stops (a box score that doesn't
     add up) doesn't hold back the others. feed_for(season) -> (adapter, weeks); default adapters.feeds.for_season.
     Returns 0 when every season ran clean, 1 when any stopped or crashed (its status row says why)."""
@@ -325,7 +376,7 @@ def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_f
         try:
             feed, weeks = feed_for(season)
             worst = max(worst, run(project, season, feed, now, offline=offline, quiet=quiet, log=log, weeks=weeks,
-                                   rosters=rosters))
+                                   rosters=rosters, hold_bad=hold_bad, accept=accept))
         except Exception as e:  # run() has already written the status row; the next sport still gets its turn
             log(f"{season} crashed: {type(e).__name__}: {e}")
             worst = 1
