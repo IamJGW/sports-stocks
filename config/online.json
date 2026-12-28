@@ -9,7 +9,7 @@
     "publishable_key": "sb_publishable_atbMMk8j-_JXybEuPjay4Q_GCX1IBk1"
   },
   "_hold_note": "hold_bad_games true: a finished game whose box score doesn't add up waits alone and the rest pay (engine/robot.py to_hold). false: it stops its day and every later day.",
-  "hold_bad_games": false,
+  "hold_bad_games": true,
   "season": "nfl-2026",
   "seasons": [
     "nfl-2026",
