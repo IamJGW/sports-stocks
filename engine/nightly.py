@@ -27,7 +27,13 @@ class NotReady(Exception):
 
 # The one kind of problem a person may choose to pay anyway (accept, below): the athletes' own lines were all read and pass
 # every other check, but don't add up to ESPN's team total.
-TOTAL_ONLY = re.compile(r": athletes add to -?[\d.]+, team total says -?[\d.]+$")
+TOTAL_ONLY = re.compile(r": athletes add to (-?[\d.]+), team total says (-?[\d.]+)$")
+
+
+def off_by_one(found, p):
+    """True when a finished game's one and only problem is one team total exactly 1 away from its athletes' sum."""
+    m = TOTAL_ONLY.search(found[0]) if p is not None and p["final"] and len(found) == 1 else None
+    return bool(m) and abs(float(m.group(1)) - float(m.group(2))) == 1
 
 
 # ---- Schedule
@@ -59,18 +65,29 @@ def days_to_process(conn, today):
 
 # ---- One day
 
-def fetch_day(conn, day, feed, offline=False, set_aside=(), accept=None, still_bad=None):
+def fetch_day(conn, day, feed, offline=False, set_aside=(), accept=None, still_bad=None, small=0,
+              as_is=None):
     """Download and check every game of the day. Returns parsed games, or raises NotReady with every problem found.
     A game in set_aside (online only) whose box score is still bad is left out instead, and its problems are put in the
     dict still_bad. accept: {game id: problem} for a set-aside game a person has decided to pay on the athletes' lines
-    as they stand; it is paid only if that is still its one and only problem, word for word."""
+    as they stand; it is paid only if that is still its one and only problem, word for word.
+    small: pay up to this many games a day that are off_by_one, on the athletes' lines, and put them in the dict as_is
+    ({game id: its problems}); with more than that the feed itself looks wrong, and none of them is let through."""
     games = conn.execute("SELECT * FROM games WHERE day = ? AND processed_at IS NULL AND status NOT IN (?, ?)",
                          (day, *SKIPPED)).fetchall()
     parsed, problems, bad = [], [], []
     listed = {r["id"] for r in conn.execute("SELECT id FROM athletes")}
     teams = {r["team"] for r in conn.execute("SELECT DISTINCT team FROM athletes")}
-    for g in games:
-        found, p = check_game(g, feed, listed, offline, teams)
+    checked = [(g, *check_game(g, feed, listed, offline, teams)) for g in games]
+    near = {g["id"]: found for g, found, p in checked if off_by_one(found, p)}
+    if len(near) > small:
+        near = {}
+    for g, found, p in checked:
+        if g["id"] in near:
+            parsed.append((g, p))
+            if as_is is not None:
+                as_is[g["id"]] = found
+            continue
         if found and g["id"] in set_aside:
             if p is not None and found == [(accept or {}).get(g["id"])] and TOTAL_ONLY.search(found[0]):
                 parsed.append((g, p))

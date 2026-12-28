@@ -254,11 +254,13 @@ def weeks_to_read(conn, feed, weeks, today):
 
 
 def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks=range(1, 19),
-        rosters=False, hold_bad=False, accept=None):
+        rosters=False, hold_bad=False, accept=None, off_by_one=()):
     """One run of the online robot. now: the moment it runs as (Eastern 'today' comes from it). rosters: also read
     ESPN's rosters and move traded athletes (only for a run at the real time: rosters are today's, not now's).
     hold_bad (config/online.json "hold_bad_games"): a box score that doesn't add up holds only its own game (to_hold);
     without it, it stops the day and every later day. accept: see nightly.fetch_day.
+    off_by_one (config "pay_off_by_one"): the sports where a game whose only problem is one team total off by exactly 1 is
+    paid in this run on the athletes' lines (nightly.off_by_one), up to MAX_HELD such games a day.
     A run that newly holds a game, or finds one held too long, pays the rest and still returns 1, so GitHub emails."""
     today = L.eastern_day(now)
     stopped_on = reason = waiting = None
@@ -271,12 +273,14 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
         if changed:
             log(f"Schedule: {changed} game(s) added or changed.")
         days = N.days_to_process(conn, today)
+        small = MAX_HELD if L.meta(conn, "sport") in off_by_one else 0
         if not days:
             log("Nothing new to process: every finished game is already paid.")
         for day in days:
+            as_is = {}
             try:
                 parsed = N.fetch_day(conn, day, feed, offline=offline, set_aside=set_aside, accept=accept,
-                                     still_bad=still_bad)
+                                     still_bad=still_bad, small=small, as_is=as_is)
             except N.NotReady as stop_:
                 e = stop_
                 hold = to_hold(e, set_aside) if hold_bad else []
@@ -319,6 +323,9 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
             problems = read_back(project, rows)
             if problems:
                 raise Stopped(f"{day} is in, but reading it back found: " + "; ".join(problems))
+            for found in as_is.values():
+                log(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "") + f"PAID AS IT STANDS ({day}): "
+                    + "; ".join(found) + ". Off by one, so it was paid on the athletes' numbers; that is final.")
             for text in index_watch(rows):
                 log(text)
             if quiet:
@@ -363,7 +370,7 @@ def run(project, season, feed, now, offline=False, quiet=False, log=print, weeks
 
 
 def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_for=None, rosters=False,
-            hold_bad=False, accept=None):
+            hold_bad=False, accept=None, off_by_one=()):
     """One run for every sport: each season in turn, each on its own, so a sport that stops (a box score that doesn't
     add up) doesn't hold back the others. feed_for(season) -> (adapter, weeks); default adapters.feeds.for_season.
     Returns 0 when every season ran clean, 1 when any stopped or crashed (its status row says why)."""
@@ -376,7 +383,8 @@ def run_all(project, seasons, now, offline=False, quiet=False, log=print, feed_f
         try:
             feed, weeks = feed_for(season)
             worst = max(worst, run(project, season, feed, now, offline=offline, quiet=quiet, log=log, weeks=weeks,
-                                   rosters=rosters, hold_bad=hold_bad, accept=accept))
+                                   rosters=rosters, hold_bad=hold_bad, accept=accept,
+                                   off_by_one=off_by_one))
         except Exception as e:  # run() has already written the status row; the next sport still gets its turn
             log(f"{season} crashed: {type(e).__name__}: {e}")
             worst = 1

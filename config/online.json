@@ -10,6 +10,8 @@
   },
   "_hold_note": "hold_bad_games true: a finished game whose box score doesn't add up waits alone and the rest pay (engine/robot.py to_hold). false: it stops its day and every later day.",
   "hold_bad_games": true,
+  "_off_by_one_note": "pay_off_by_one: sports where a finished game whose only problem is one team total off by exactly 1 is paid that night on the players' numbers (engine/nightly.py off_by_one). [] turns it off: such a game is held.",
+  "pay_off_by_one": ["NBA"],
   "season": "nfl-2026",
   "seasons": [
     "nfl-2026",

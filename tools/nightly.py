@@ -167,7 +167,8 @@ def main_online(args):
     print(f"Online robot: {args.target} project, season{'s' if len(seasons) > 1 else ''} {', '.join(seasons)}, "
           f"as of {now:%Y-%m-%d %H:%M} UTC.")
     code = robot.run_all(project, seasons, now, offline=args.offline, quiet=args.quiet,
-                         rosters=not (args.offline or args.as_of), hold_bad=bool(cfg.get("hold_bad_games")), accept=accept)
+                         rosters=not (args.offline or args.as_of), hold_bad=bool(cfg.get("hold_bad_games")), accept=accept,
+                         off_by_one=cfg.get("pay_off_by_one") or ())
     if accept:
         paid = project.select("games", id=f"eq.{args.pay_as_is}")[0]["processed_at"]
         print(f"{args.pay_as_is}: " + ("paid." if paid else "NOT paid; its problem now isn't the one given, or the run "
